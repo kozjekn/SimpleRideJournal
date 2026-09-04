@@ -91,18 +91,3 @@ Neither native platform survives a process kill (swipe-away, OS/OEM kill). An
 in-progress recording is flushed to a separate append-only Hive box every 10
 points / 15 seconds and on every backgrounding, so a kill costs seconds rather
 than the whole ride; the ride list then offers Resume / Save as-is / Discard.
-
-## TODOs / Future Work
-
-- **Elevation accuracy** — GPS altitude is unreliable; integrate barometer or elevation API
-- **Ride export** — GPX/KML export
-- **User settings** — units (km/mi), map style, recording interval
-- **Push notifications** — notify when followed users post new rides
-- **Ride photos** — attach photos to rides
-- **Kill-proof tracking** — surviving a process kill needs a second FlutterEngine
-  in a standalone service (`flutter_background_geolocation` or hand-rolled)
-- **Connectivity-triggered sync** — sync currently retries on app resume, save,
-  and pull-to-refresh; a `connectivity_plus` listener would retry the moment the
-  network returns
-- **Ride list payload** — `GET /api/rides` returns every ride with all route
-  points inline and has no pagination
