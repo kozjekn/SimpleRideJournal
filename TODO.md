@@ -17,12 +17,14 @@
 - [ ] When recording ride display time recorded at the bottom
 - [ ] Add backend evaluation for summary data (eg. distance, avg speed etc.)
   - Simple calculation on the frontend(as it is now), then enhanced evaluation on the backend
-    where elevation is updated, points are normalized etc. this would contain two pipes firstly one to normalize points (TBD on how to do that) and add real elevation data (https://github.com/Jorl17/open-elevation) and second pipe that returns summary information (elevation gain, avg speed etc.)
+    where elevation is updated, points are normalized etc.
+    This would contain two pipes:
+    - First one to normalize points (TBD on how to do that), add evaluation datat for each point etc. - Second pipe that returns summary information (elevation gain, avg speed etc.)
 - [ ] Ride graphs
   - [ ] Speed over time
   - [ ] Elevation over time
 - [ ] Improve elevation data
-  - GPS altitude is unreliable; integrate a barometer or an elevation API
+  - GPS altitude is unreliable use elevation API(https://github.com/Jorl17/open-elevation)
 - [ ] Ride photos — attach photos to rides
 - [ ] **Kill-proof tracking** — surviving a process kill needs a second
       FlutterEngine in a standalone service (`flutter_background_geolocation` or
@@ -89,9 +91,3 @@
     [PRODUCTION.md → Build and publish](PRODUCTION.md#build-and-publish)
 - [ ] **There is no Flutter CI** — the workflow path filter only covers
       `backend-api/**`, so `flutter analyze` and `flutter test` run locally only
-
-### Backend / database
-
-- [ ] No migration framework — indexes are created at API startup and schema changes
-      need one-off `mongosh` scripts, e.g. the
-      [`ServerUpdatedAt` backfill](backend-api/README.md#migrating-an-existing-database)

@@ -65,14 +65,3 @@ migration framework.
 > registered, so the driver uses the C# property names verbatim (`UserId`, `StartTime`,
 > `RoutePoints`, …). Only `_id` is remapped. The JSON API is camelCase; the database
 > is not. A camelCase query silently matches nothing.
-
-### Migrating an existing database
-
-`ServerUpdatedAt` is new, so backfill it once or pre-existing rides will never be
-pulled by a client:
-
-```bash
-mongosh "mongodb://localhost:27017/ride_journal_dev" --eval '
-  db.rides.updateMany({ServerUpdatedAt: {$exists: false}},
-                      [{$set: {ServerUpdatedAt: "$UpdatedAt"}}])'
-```
