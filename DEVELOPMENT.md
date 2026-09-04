@@ -5,13 +5,13 @@ deployment see [PRODUCTION.md](PRODUCTION.md).
 
 ## Prerequisites
 
-| Tool | Needed for |
-| ---- | ---------- |
-| [Flutter SDK](https://docs.flutter.dev/get-started/install) (latest stable, Dart ≥ 3.11) | The app |
-| [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0) | The API |
-| [Docker](https://www.docker.com/get-started) | MongoDB |
-| Xcode | iOS builds and the simulator |
-| Android Studio | Android builds and the emulator |
+| Tool                                                                                     | Needed for                      |
+| ---------------------------------------------------------------------------------------- | ------------------------------- |
+| [Flutter SDK](https://docs.flutter.dev/get-started/install) (latest stable, Dart ≥ 3.11) | The app                         |
+| [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)                           | The API                         |
+| [Docker](https://www.docker.com/get-started)                                             | MongoDB                         |
+| Xcode                                                                                    | iOS builds and the simulator    |
+| Android Studio                                                                           | Android builds and the emulator |
 
 ## First-time setup
 
@@ -38,18 +38,18 @@ App config is baked in at **build time** via `--dart-define-from-file`, read by
 `app/.env` is used for development, `app/.env.prod` for release builds. Both are
 gitignored; only `app/.env.example` is committed.
 
-| Variable | Description | Notes |
-| -------- | ----------- | ----- |
-| `API_BASE_URL` | Backend API base URL | **No default** — an unset value fails loudly at startup rather than silently failing every request |
+| Variable           | Description            | Notes                                                                                                                       |
+| ------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `API_BASE_URL`     | Backend API base URL   | **No default** — an unset value fails loudly at startup rather than silently failing every request                          |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID | Optional; leave empty to disable Google Sign-In. See [PRODUCTION.md → Google OAuth setup](PRODUCTION.md#google-oauth-setup) |
 
 The dev API listens on **port 5000**, so set `API_BASE_URL` in `app/.env` to match
 your run target:
 
-| Target | `API_BASE_URL` |
-| ------ | -------------- |
-| Web / iOS simulator | `http://localhost:5000` |
-| Android emulator | `http://10.0.2.2:5000` |
+| Target                      | `API_BASE_URL`                  |
+| --------------------------- | ------------------------------- |
+| Web / iOS simulator         | `http://localhost:5000`         |
+| Android emulator            | `http://10.0.2.2:5000`          |
 | Physical device on your LAN | `http://<your-machine-ip>:5000` |
 
 Debug Android builds set `usesCleartextTraffic` so plain-HTTP dev endpoints work;
@@ -130,7 +130,7 @@ flutter run -d ios --dart-define-from-file=.env
 ```
 
 > Running on a **physical** iOS device needs an Apple Developer account and signing
-> configured in `ios/Runner.xcworkspace` under *Signing & Capabilities*.
+> configured in `ios/Runner.xcworkspace` under _Signing & Capabilities_.
 
 **Hot reload** works in both: press `r` in the terminal, `R` for a hot restart.
 
@@ -146,11 +146,11 @@ dotnet watch run --project src/RideJournal.API
 Both halves ship launch configurations.
 
 - Open `app/` — [app/.vscode/launch.json](app/.vscode/launch.json) provides
-  *Debug (iOS Simulator)*, *Debug (Android Emulator)*, *Debug (Chrome)*, *Profile*
-  and *Release*. The debug configs pass `--dart-define-from-file=.env` for you.
+  _Debug (iOS Simulator)_, _Debug (Android Emulator)_, _Debug (Chrome)_, _Profile_
+  and _Release_. The debug configs pass `--dart-define-from-file=.env` for you.
 - Open `backend-api/` — [backend-api/.vscode/launch.json](backend-api/.vscode/launch.json)
-  provides *Launch API (Development)* (builds and attaches the debugger) and
-  *Attach to API*. `Cmd+Shift+B` / `Ctrl+Shift+B` runs the default build task.
+  provides _Launch API (Development)_ (builds and attaches the debugger) and
+  _Attach to API_. `Cmd+Shift+B` / `Ctrl+Shift+B` runs the default build task.
 
 ## Testing and quality
 
@@ -166,15 +166,3 @@ cd backend-api
 dotnet build
 dotnet test
 ```
-
-## Known gaps
-
-- **Android release signing is unconfigured.** `app/android/app/build.gradle.kts`
-  still assigns the *debug* signing config to release builds. Fix before publishing —
-  see [PRODUCTION.md → Android release](PRODUCTION.md#android-release).
-- **iOS Google Sign-In will not return to the app.** `app/ios/Runner/Info.plist` has
-  no `CFBundleURLTypes` entry for the reversed iOS client ID.
-- **`GOOGLE_CLIENT_ID` is empty** in the templates and in `appsettings.json`, so
-  Google Sign-In is inactive until configured.
-- **There is no Flutter CI** — `flutter analyze` and `flutter test` only run locally.
-  See [PRODUCTION.md → Continuous integration](PRODUCTION.md#continuous-integration).

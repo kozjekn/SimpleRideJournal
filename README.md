@@ -68,5 +68,6 @@ are in [DEVELOPMENT.md](DEVELOPMENT.md).
 | ---------------------------------------------- | ------------------------------------------------------------------------ |
 | [DEVELOPMENT.md](DEVELOPMENT.md)               | Prerequisites, setup, local configuration, running, debugging, testing   |
 | [PRODUCTION.md](PRODUCTION.md)                 | Docker images, deployment, Android/iOS release builds, Google OAuth, CI  |
-| [app/README.md](app/README.md)                 | Flutter architecture, project structure, platform configuration, roadmap |
+| [app/README.md](app/README.md)                 | Flutter architecture, project structure, platform configuration          |
 | [backend-api/README.md](backend-api/README.md) | API architecture, the ride sync contract, database notes                 |
+| [TODO.md](TODO.md)                             | Planned features and outstanding fixes                                   |
