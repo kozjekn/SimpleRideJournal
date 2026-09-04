@@ -8,6 +8,8 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:ride_journal/core/error/exceptions.dart';
 import 'package:ride_journal/core/services/location_capabilities.dart';
 
+const distanceFilter = 10;
+
 abstract class LocationService {
   /// What this platform can do. Valid before [positionStream] is called, and
   /// refined afterwards (e.g. `hasForegroundService` flips to false if the
@@ -77,7 +79,7 @@ class LocationServiceImpl implements LocationService {
   /// to keep GPS alive with the screen off, and exempts the app from Doze.
   static final AndroidSettings _androidSettings = AndroidSettings(
     accuracy: LocationAccuracy.bestForNavigation,
-    distanceFilter: 0,
+    distanceFilter: distanceFilter,
     forceLocationManager: false,
     intervalDuration: const Duration(seconds: 2),
     foregroundNotificationConfig: const ForegroundNotificationConfig(
@@ -101,7 +103,7 @@ class LocationServiceImpl implements LocationService {
   /// you have stopped, and may never resume them.
   static final AppleSettings _appleSettings = AppleSettings(
     accuracy: LocationAccuracy.bestForNavigation,
-    distanceFilter: 0,
+    distanceFilter: distanceFilter,
     activityType: ActivityType.automotiveNavigation,
     pauseLocationUpdatesAutomatically: false,
     showBackgroundLocationIndicator: true,
@@ -119,7 +121,7 @@ class LocationServiceImpl implements LocationService {
   ///   roughly 2.8 hours.
   static const LocationSettings _basicSettings = LocationSettings(
     accuracy: LocationAccuracy.bestForNavigation,
-    distanceFilter: 10,
+    distanceFilter: distanceFilter,
   );
 
   /// `kIsWeb` must be checked *before* `defaultTargetPlatform`: on web the
