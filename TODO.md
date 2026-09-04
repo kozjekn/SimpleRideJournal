@@ -14,9 +14,10 @@
   - [ ] Elevation Gain and remove elevation
   - [ ] Remove start and end time
   - [ ] Remove number of points
-- [ ] Add backend evaluation for distance, avg speed etc.
-  - Simple calculation on the frontend, then enhanced evaluation on the backend
-    where elevation is updated, points are normalized etc.
+- [ ] When recording ride display time recorded at the bottom
+- [ ] Add backend evaluation for summary data (eg. distance, avg speed etc.)
+  - Simple calculation on the frontend(as it is now), then enhanced evaluation on the backend
+    where elevation is updated, points are normalized etc. this would contain two pipes firstly one to normalize points (TBD on how to do that) and add real elevation data (https://github.com/Jorl17/open-elevation) and second pipe that returns summary information (elevation gain, avg speed etc.)
 - [ ] Ride graphs
   - [ ] Speed over time
   - [ ] Elevation over time
@@ -26,6 +27,7 @@
 - [ ] **Kill-proof tracking** — surviving a process kill needs a second
       FlutterEngine in a standalone service (`flutter_background_geolocation` or
       hand-rolled)
+- [ ] Add ride image, similar to Strava where it shows outline of full ride path, TBD if map can be shown alternatively just draw the path from points and show that.
 
 ### Sharing & social
 
