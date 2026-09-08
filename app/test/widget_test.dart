@@ -7,6 +7,11 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:ride_journal/core/theme/app_theme.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:ride_journal/core/error/exceptions.dart';
+import 'package:ride_journal/core/services/location_service.dart';
+import 'package:ride_journal/di/injection.dart';
+import 'package:ride_journal/presentation/pages/record_ride_page.dart';
 import 'package:ride_journal/domain/entities/ride.dart';
 import 'package:ride_journal/domain/entities/route_point.dart';
 import 'package:ride_journal/domain/entities/sync_outcome.dart';
@@ -481,6 +486,160 @@ void main() {
 
       expect(find.textContaining('not uploaded yet'), findsNothing);
       expect(find.byIcon(Icons.cloud_off), findsNothing);
+    });
+  });
+
+  group('RecordRidePage location gate', () {
+    late MockLocationService location;
+
+    setUp(() {
+      // The page resolves LocationService through get_it, so the locator has to
+      // hand it the mock rather than the real geolocator-backed impl.
+      location = MockLocationService();
+      if (sl.isRegistered<LocationService>()) {
+        sl.unregister<LocationService>();
+      }
+      sl.registerSingleton<LocationService>(location);
+      addTearDown(() => sl.unregister<LocationService>());
+
+      final original = HttpOverrides.current;
+      HttpOverrides.global = _TransparentTileHttpOverrides();
+      addTearDown(() => HttpOverrides.global = original);
+    });
+
+    Widget wrap() {
+      return MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: ChangeNotifierProvider<RecordRideProvider>(
+          create: (_) => RecordRideProvider(
+            saveRide: SaveRide(MockRideRepository()),
+            locationService: location,
+            screenWakeService: MockScreenWakeService(),
+            activeRideStore: MockActiveRideLocalDataSource(),
+            observeLifecycle: false,
+          ),
+          child: const RecordRidePage(),
+        ),
+      );
+    }
+
+    testWidgets('holds the map and Start Ride back until a fix arrives',
+        (tester) async {
+      final fix = Completer<Position>();
+      location.positionOverride = fix.future;
+
+      await tester.pumpWidget(wrap());
+      await tester.pump();
+
+      // The whole point of the change: no map to mislead the rider, and no
+      // button to start recording from an unknown position.
+      expect(find.text('Getting your location…'), findsOneWidget);
+      expect(find.byType(FlutterMap), findsNothing);
+      expect(find.text('Start Ride'), findsNothing);
+
+      fix.complete(testPosition(latitude: 46.05, longitude: 14.50));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Getting your location…'), findsNothing);
+      expect(find.byType(FlutterMap), findsOneWidget);
+      expect(find.text('Start Ride'), findsOneWidget);
+    });
+
+    testWidgets('opens the map on the rider, not the fallback', (tester) async {
+      location.currentPosition = testPosition(latitude: 51.5074, longitude: -0.1278); // London
+
+      await tester.pumpWidget(wrap());
+      await tester.pumpAndSettle();
+
+      final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
+      expect(map.options.initialCenter.latitude, closeTo(51.5074, 0.0001));
+      expect(map.options.initialCenter.longitude, closeTo(-0.1278, 0.0001));
+    });
+
+    testWidgets('a permission denial offers a way to grant it, not a map',
+        (tester) async {
+      location = MockLocationService(
+        throwOnPermissions: const LocationException(
+          'Location access is required to record a ride.',
+          reason: LocationFailure.permissionDenied,
+        ),
+      );
+      sl.unregister<LocationService>();
+      sl.registerSingleton<LocationService>(location);
+
+      await tester.pumpWidget(wrap());
+      await tester.pumpAndSettle();
+
+      expect(find.text('Having trouble getting your location'), findsOneWidget);
+      expect(find.text('Allow location access'), findsOneWidget);
+      expect(find.byType(FlutterMap), findsNothing);
+      expect(find.text('Start Ride'), findsNothing);
+
+      // Tapping re-prompts rather than sending the rider to system settings —
+      // the permission is denied, not permanently denied.
+      final before = location.permissionCallCount;
+      await tester.tap(find.text('Allow location access'));
+      await tester.pumpAndSettle();
+      expect(location.permissionCallCount, greaterThan(before));
+      expect(location.openedSettingsFor, isEmpty);
+    });
+
+    testWidgets('a permanent denial sends the rider to system settings',
+        (tester) async {
+      location = MockLocationService(
+        throwOnPermissions: const LocationException(
+          'Location access is permanently denied.',
+          reason: LocationFailure.permissionDeniedForever,
+        ),
+      );
+      sl.unregister<LocationService>();
+      sl.registerSingleton<LocationService>(location);
+
+      await tester.pumpWidget(wrap());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open settings'));
+      await tester.pumpAndSettle();
+
+      expect(location.openedSettingsFor,
+          contains(LocationFailure.permissionDeniedForever));
+    });
+
+    testWidgets('a ride already recording is never gated', (tester) async {
+      // Resuming a recovered ride pushes this page mid-recording; blocking on a
+      // fresh fix there would stall an active ride.
+      location.currentPosition = testPosition(latitude: 46.05, longitude: 14.50);
+      final provider = RecordRideProvider(
+        saveRide: SaveRide(MockRideRepository()),
+        locationService: location,
+        screenWakeService: MockScreenWakeService(),
+        activeRideStore: MockActiveRideLocalDataSource(),
+        observeLifecycle: false,
+      );
+      await provider.startRecording();
+      addTearDown(provider.dispose);
+
+      // Nothing can resolve from here on, so a gate would hang forever.
+      location.positionOverride = Completer<Position>().future;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: ChangeNotifierProvider<RecordRideProvider>.value(
+            value: provider,
+            child: const RecordRidePage(),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(FlutterMap), findsOneWidget);
+      expect(find.text('Stop Ride'), findsOneWidget);
+
+      // The provider's 1s tick runs until the ride ends, and the binding fails
+      // any test that leaves a timer pending. runAsync: stopRecording awaits
+      // real stream teardown, which never completes on the fake clock.
+      await tester.runAsync(() => provider.stopRecording());
     });
   });
 }

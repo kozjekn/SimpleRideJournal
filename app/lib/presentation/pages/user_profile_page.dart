@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:ride_journal/domain/entities/user_summary.dart';
 import 'package:ride_journal/presentation/providers/auth_provider.dart';
 import 'package:ride_journal/presentation/providers/user_profile_provider.dart';
 
@@ -184,7 +185,7 @@ class _UserProfilePageState extends State<UserProfilePage>
     );
   }
 
-  Widget _buildUserList(List users) {
+  Widget _buildUserList(List<UserSummary> users) {
     if (users.isEmpty) {
       return const Center(child: Text('No users'));
     }
@@ -201,7 +202,6 @@ class _UserProfilePageState extends State<UserProfilePage>
             ),
           ),
           title: Text(user.displayName),
-          subtitle: Text(user.email),
           onTap: () {
             Navigator.of(context).push(
               MaterialPageRoute(

@@ -19,7 +19,13 @@ abstract class LocationService {
   /// Throws [LocationException] if location cannot be used. Prompts at most once.
   Future<void> ensurePermissions();
 
-  Future<Position> getCurrentPosition();
+  /// Throws [LocationException] with [LocationFailure.noFix] if [timeout]
+  /// elapses before a fix arrives.
+  Future<Position> getCurrentPosition({Duration? timeout});
+
+  /// Opens the OS screen that fixes [reason]. No-op where
+  /// [LocationCapabilities.canOpenSystemSettings] is false.
+  Future<void> openSystemSettings(LocationFailure reason);
 
   /// The raw platform stream. Errors are **not** swallowed — the caller
   /// classifies them, because a silent downgrade is what hid the original
@@ -147,6 +153,7 @@ class LocationServiceImpl implements LocationService {
     if (!kIsWeb && !await Geolocator.isLocationServiceEnabled()) {
       throw const LocationException(
         'Location services are turned off. Please enable them and try again.',
+        reason: LocationFailure.servicesOff,
       );
     }
 
@@ -162,11 +169,13 @@ class LocationServiceImpl implements LocationService {
       throw const LocationException(
         'Location access is permanently denied. Enable it for Ride Journal in '
         'your system settings.',
+        reason: LocationFailure.permissionDeniedForever,
       );
     }
     if (permission == LocationPermission.denied) {
       throw const LocationException(
         'Location access is required to record a ride.',
+        reason: LocationFailure.permissionDenied,
       );
     }
 
@@ -197,15 +206,42 @@ class LocationServiceImpl implements LocationService {
   // --- Position --------------------------------------------------------------
 
   @override
-  Future<Position> getCurrentPosition() async {
+  Future<Position> getCurrentPosition({Duration? timeout}) async {
     try {
+      // timeLimit rather than a Dart-side .timeout(): geolocator cancels the
+      // platform request, instead of leaving it running behind a dead future.
       return await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
+        locationSettings: LocationSettings(
           accuracy: LocationAccuracy.bestForNavigation,
+          timeLimit: timeout,
         ),
       );
+    } on TimeoutException {
+      throw const LocationException(
+        'Timed out waiting for a GPS fix.',
+        reason: LocationFailure.noFix,
+      );
     } catch (e) {
-      throw LocationException('Failed to get current position: $e');
+      throw LocationException(
+        'Failed to get current position: $e',
+        reason: LocationFailure.noFix,
+      );
+    }
+  }
+
+  @override
+  Future<void> openSystemSettings(LocationFailure reason) async {
+    if (!_capabilities.canOpenSystemSettings) return;
+    try {
+      if (reason == LocationFailure.servicesOff) {
+        await Geolocator.openLocationSettings();
+      } else {
+        await Geolocator.openAppSettings();
+      }
+    } catch (e) {
+      // Nothing to recover here — the user can still fix it by hand, and the
+      // page keeps retrying.
+      debugPrint('Could not open system settings: $e');
     }
   }
 

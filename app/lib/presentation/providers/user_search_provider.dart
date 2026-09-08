@@ -1,18 +1,18 @@
 import 'package:flutter/foundation.dart';
 import 'package:ride_journal/data/datasources/remote/user_remote_data_source.dart';
-import 'package:ride_journal/domain/entities/user_profile.dart';
+import 'package:ride_journal/domain/entities/user_summary.dart';
 
 class UserSearchProvider extends ChangeNotifier {
   final UserRemoteDataSource _userRemoteDataSource;
 
   UserSearchProvider(this._userRemoteDataSource);
 
-  List<UserProfile> _results = [];
+  List<UserSummary> _results = [];
   bool _isLoading = false;
   String? _error;
   String _query = '';
 
-  List<UserProfile> get results => _results;
+  List<UserSummary> get results => _results;
   bool get isLoading => _isLoading;
   String? get error => _error;
   String get query => _query;

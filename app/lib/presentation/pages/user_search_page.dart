@@ -113,7 +113,6 @@ class _UserSearchPageState extends State<UserSearchPage> {
                                 ),
                               ),
                               title: Text(user.displayName),
-                              subtitle: Text(user.email),
                               trailing: user.isFollowing
                                   ? const Chip(label: Text('Following'))
                                   : null,

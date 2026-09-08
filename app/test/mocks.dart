@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:ride_journal/core/error/exceptions.dart';
 import 'package:ride_journal/core/services/location_capabilities.dart';
 import 'package:ride_journal/core/services/location_service.dart';
 import 'package:ride_journal/core/services/screen_wake_service.dart';
@@ -181,7 +182,12 @@ class MockLocationService implements LocationService {
       StreamController<Position>.broadcast();
 
   Position? currentPosition;
+
+  /// Takes precedence over [currentPosition], so a test can hold
+  /// getCurrentPosition open and assert on what the UI shows while it waits.
+  Future<Position>? positionOverride;
   int permissionCallCount = 0;
+  final List<LocationFailure> openedSettingsFor = [];
 
   @override
   LocationCapabilities get capabilities => _capabilities;
@@ -194,10 +200,17 @@ class MockLocationService implements LocationService {
   }
 
   @override
-  Future<Position> getCurrentPosition() async {
+  Future<Position> getCurrentPosition({Duration? timeout}) async {
+    final pending = positionOverride;
+    if (pending != null) return pending;
     final position = currentPosition;
     if (position == null) throw Exception('No position configured');
     return position;
+  }
+
+  @override
+  Future<void> openSystemSettings(LocationFailure reason) async {
+    openedSettingsFor.add(reason);
   }
 
   @override

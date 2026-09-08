@@ -51,12 +51,14 @@
 
 ### App / UX
 
-- [ ] When Start Ride is opened, load map and Start Ride button only once the
+- [x] When Start Ride is opened, load map and Start Ride button only once the
       current location is known
 - [ ] Full screen map close button is too far to the left
 - [ ] Search for user broken
   - [ ] Check feed
-  - [ ] Check profile page
+    - The feed returns bare `RideDto` with no rider attached, so entries can't
+      show who rode them — unrelated to the search cast bug, still open
+  - [x] Check profile page
 
 ### Release & signing
 
