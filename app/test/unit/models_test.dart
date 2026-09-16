@@ -252,7 +252,7 @@ void main() {
           'routePoints': <dynamic>[],
           'visibility': 0,
           'updatedAt': DateTime(2026, 5, 4, 7, 10).millisecondsSinceEpoch,
-          if (syncedAt != null) 'syncedAt': syncedAt,
+          'syncedAt': ?syncedAt,
         };
 
     test('reads a record written before any of the new fields existed', () {

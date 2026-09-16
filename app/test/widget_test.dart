@@ -12,7 +12,6 @@ import 'package:ride_journal/core/error/exceptions.dart';
 import 'package:ride_journal/core/services/location_service.dart';
 import 'package:ride_journal/di/injection.dart';
 import 'package:ride_journal/presentation/pages/record_ride_page.dart';
-import 'package:ride_journal/domain/entities/ride.dart';
 import 'package:ride_journal/domain/entities/ride_summary.dart';
 import 'package:ride_journal/domain/entities/route_point.dart';
 import 'package:ride_journal/domain/entities/sync_outcome.dart';

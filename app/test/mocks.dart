@@ -39,8 +39,8 @@ class MockRideRepository implements RideRepository {
     bool rebuildCache = false,
   }) async {
     if (offline) {
-      return RidePageResult(
-        page: const PagedResult.empty(),
+      return const RidePageResult(
+        page: PagedResult.empty(),
         source: RideSource.cache,
         error: 'No internet connection',
       );
@@ -174,7 +174,7 @@ class MockRideListProvider extends ChangeNotifier
   List<RideSummary> _rides = [];
   bool _isLoading = false;
   bool _isRefreshing = false;
-  bool _isLoadingMore = false;
+  final bool _isLoadingMore = false;
   bool _isStale = false;
   bool _hasMore = false;
   String? _error;
