@@ -19,7 +19,7 @@
   - Simple calculation on the frontend(as it is now), then enhanced evaluation on the backend
     where elevation is updated, points are normalized etc.
     This would contain two pipes:
-    - First one to normalize points (TBD on how to do that), add evaluation datat for each point etc. - Second pipe that returns summary information (elevation gain, avg speed etc.)
+    - First one to normalize points (TBD on how to do that), add evaluation data for each point etc. - Second pipe that returns summary information (elevation gain, avg speed etc.)
 - [ ] Ride graphs
   - [ ] Speed over time
   - [ ] Elevation over time
@@ -30,8 +30,9 @@
       FlutterEngine in a standalone service (`flutter_background_geolocation` or
       hand-rolled)
 - [ ] Add ride image, similar to Strava where it shows outline of full ride path, TBD if map can be shown alternatively just draw the path from points and show that.
+- [ ] Add feature to to show user in which direction he is facing during ride recording
 
-### Sharing & social
+### Sharing & socialß
 
 - [ ] Share ride
 - [ ] Ride export — GPX/KML
