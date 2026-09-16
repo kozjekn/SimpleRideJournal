@@ -4,37 +4,18 @@
 
 ### Recording & ride data
 
-- [ ] **Add pagination when loading my rides**
-  - `GET /api/rides` returns every ride with all route points inline and has no
-    pagination
-- [ ] Additional information on ride
-  - [ ] Move time
-  - [ ] Stopped time
-  - [ ] Total time
-  - [ ] Elevation Gain and remove elevation
-  - [ ] Remove start and end time
-  - [ ] Remove number of points
-- [ ] When recording ride display time recorded at the bottom
-- [ ] Add backend evaluation for summary data (eg. distance, avg speed etc.)
-  - Simple calculation on the frontend(as it is now), then enhanced evaluation on the backend
-    where elevation is updated, points are normalized etc.
-    This would contain two pipes:
-    - First one to normalize points (TBD on how to do that), add evaluation data for each point etc. - Second pipe that returns summary information (elevation gain, avg speed etc.)
-- [ ] Ride graphs
-  - [ ] Speed over time
-  - [ ] Elevation over time
 - [ ] Improve elevation data
-  - GPS altitude is unreliable use elevation API(https://github.com/Jorl17/open-elevation)
+  - The server now smooths GPS altitude and applies a noise floor before summing
+    gain, which removes most of the phantom climb. Real accuracy still needs a
+    reference: elevation API(https://github.com/Jorl17/open-elevation)
 - [ ] Ride photos — attach photos to rides
 - [ ] **Kill-proof tracking** — surviving a process kill needs a second
       FlutterEngine in a standalone service (`flutter_background_geolocation` or
       hand-rolled)
-- [ ] Add ride image, similar to Strava where it shows outline of full ride path, TBD if map can be shown alternatively just draw the path from points and show that.
 - [ ] Add feature to to show user in which direction he is facing during ride recording
 
 ### Sharing & socialß
 
-- [ ] Share ride
 - [ ] Ride export — GPX/KML
 - [ ] Push notifications — notify when followed users post new rides
 
@@ -54,11 +35,10 @@
 
 - [x] When Start Ride is opened, load map and Start Ride button only once the
       current location is known
-- [ ] Full screen map close button is too far to the left
 - [ ] Search for user broken
   - [ ] Check feed
-    - The feed returns bare `RideDto` with no rider attached, so entries can't
-      show who rode them — unrelated to the search cast bug, still open
+    - The feed returns bare `RideSummaryDto` with no rider attached, so entries
+      can't show who rode them — unrelated to the search cast bug, still open
   - [x] Check profile page
 
 ### Release & signing

@@ -14,6 +14,10 @@ creates it from `app/.env.example`, which means a fresh checkout starts with the
 ```bash
 API_BASE_URL=https://ride.kozjek.dev
 GOOGLE_CLIENT_ID=1234567890-xxxxxxxxxxxx.apps.googleusercontent.com
+
+# Origin share links point at. Leave empty to reuse API_BASE_URL — the combined
+# image serves the web bundle and the API from one origin.
+WEB_BASE_URL=
 ```
 
 These values are baked into the binary at build time via `--dart-define-from-file`;
@@ -37,6 +41,25 @@ The production container is configured entirely through environment variables
 | `Jwt__Issuer` | `RideJournal` | |
 | `Jwt__Audience` | `RideJournalApp` | |
 | `GoogleAuth__ClientId` | `…apps.googleusercontent.com` | Must equal the app's `GOOGLE_CLIENT_ID` |
+| `App__PublicBaseUrl` | `https://ride.kozjek.dev` | Origin baked into share links. Without it they are relative and unusable |
+| `RideEvaluation__Enabled` | `true` | Set `false` to stop the background stats worker without a redeploy |
+| `RideEvaluation__PollIntervalSeconds` | `30` | Backstop; uploads also wake the worker directly |
+| `RideEvaluation__BatchSize` | `10` | Rides per pass. Each holds a whole track in memory, so raise carefully |
+
+### Reverse proxy — request body limit
+
+**Raise the proxy's body limit to at least 16 MB.** Rides upload one per request
+now that the batched sync is gone, and one ride is not small: a 3 h recording at
+1 Hz is ~1.6 MB and an all-day tour several times that. nginx defaults
+`client_max_body_size` to **1 MB**, which rejects every long ride with a 413 that
+no retry can fix — the app quarantines such a ride and reports it rather than
+looping, so the symptom is "my long rides never upload".
+
+```nginx
+client_max_body_size 32m;
+```
+
+Kestrel's own limit is already 64 MB (`appsettings.json`).
 
 [backend-api/docker-compose.prod.yml](backend-api/docker-compose.prod.yml) supplies
 `Jwt__Secret` and `GoogleAuth__ClientId` from `${JWT_SECRET}` and

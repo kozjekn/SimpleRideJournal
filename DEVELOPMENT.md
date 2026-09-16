@@ -41,6 +41,7 @@ gitignored; only `app/.env.example` is committed.
 | Variable           | Description            | Notes                                                                                                                       |
 | ------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `API_BASE_URL`     | Backend API base URL   | **No default** — an unset value fails loudly at startup rather than silently failing every request                          |
+| `WEB_BASE_URL`     | Origin share links point at | Optional; empty reuses `API_BASE_URL`, which is right whenever the API also serves the web bundle |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID | Optional; leave empty to disable Google Sign-In. See [PRODUCTION.md → Google OAuth setup](PRODUCTION.md#google-oauth-setup) |
 
 The dev API listens on **port 5000**, so set `API_BASE_URL` in `app/.env` to match
