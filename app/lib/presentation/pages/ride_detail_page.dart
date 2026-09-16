@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:ride_journal/di/injection.dart';
+import 'package:ride_journal/domain/usecases/share_ride.dart';
 import 'package:ride_journal/presentation/providers/ride_detail_provider.dart';
+import 'package:ride_journal/presentation/widgets/share_ride_sheet.dart';
 import 'package:ride_journal/presentation/widgets/ride_detail_body.dart';
 
 class RideDetailPage extends StatefulWidget {
@@ -24,7 +27,32 @@ class _RideDetailPageState extends State<RideDetailPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Ride Details')),
+      appBar: AppBar(
+        title: const Text('Ride Details'),
+        actions: [
+          Consumer<RideDetailProvider>(
+            builder: (context, provider, _) {
+              final ride = provider.ride;
+              // Nothing to share until the server has the ride: a link is issued
+              // against the server's copy, and one still in the outbox has none.
+              if (ride == null || provider.isPendingUpload) {
+                return const SizedBox.shrink();
+              }
+
+              return IconButton(
+                icon: const Icon(Icons.ios_share),
+                tooltip: 'Share ride',
+                onPressed: () => ShareRideSheet.show(
+                  context,
+                  rideName: ride.name,
+                  createLink: () => sl<ShareRide>().createLink(ride.id),
+                  revokeLink: () => sl<ShareRide>().revokeLink(ride.id),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
       body: Consumer<RideDetailProvider>(
         builder: (context, provider, child) {
           if (provider.isLoading && provider.ride == null) {

@@ -154,8 +154,11 @@ class MockRideRepository implements RideRepository {
   @override
   Future<void> revokeShareLink(String rideId) async {}
 
+  /// Returned by [getSharedRide]; null stands in for a revoked or unknown link.
+  Ride? sharedRide;
+
   @override
-  Future<Ride?> getSharedRide(String token) async => null;
+  Future<Ride?> getSharedRide(String token) async => sharedRide;
 
   /// Queues a ride as not-yet-uploaded.
   void addPendingRide(Ride ride) => _outbox.add(ride);

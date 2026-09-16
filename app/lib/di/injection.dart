@@ -33,6 +33,7 @@ import 'package:ride_journal/presentation/providers/feed_provider.dart';
 import 'package:ride_journal/presentation/providers/record_ride_provider.dart';
 import 'package:ride_journal/presentation/providers/ride_detail_provider.dart';
 import 'package:ride_journal/presentation/providers/ride_list_provider.dart';
+import 'package:ride_journal/presentation/providers/shared_ride_provider.dart';
 import 'package:ride_journal/presentation/providers/sync_provider.dart';
 import 'package:ride_journal/presentation/providers/user_profile_provider.dart';
 import 'package:ride_journal/presentation/providers/user_search_provider.dart';
@@ -172,6 +173,7 @@ Future<void> configureDependencies() async {
         sl<RideRepository>(),
         onConnectivityRestored: sl<ConnectivityService>().onRestored,
       ));
+  sl.registerFactory(() => SharedRideProvider(sl<ShareRide>()));
   sl.registerFactory(() => FeedProvider(sl<RideRemoteDataSource>()));
   sl.registerFactory(() => UserSearchProvider(sl<UserRemoteDataSource>()));
   sl.registerFactory(() => UserProfileProvider(sl<UserRemoteDataSource>()));
