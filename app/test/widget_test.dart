@@ -193,7 +193,9 @@ void main() {
 
       expect(find.text('Morning Ride'), findsOneWidget);
       expect(find.text('15.23 km'), findsOneWidget);
-      expect(find.text('1h 15m 0s'), findsOneWidget);
+      // Compact on a card: the seconds in the long form are unreadable at a
+      // glance and push the three chips into each other.
+      expect(find.text('1h 15m'), findsOneWidget);
       expect(find.text('45.2 km/h'), findsOneWidget);
 
       await tester.tap(find.byType(InkWell));
@@ -321,6 +323,62 @@ void main() {
       expect(find.text('No route data available'), findsOneWidget);
       expect(find.byIcon(Icons.fullscreen), findsNothing);
     });
+
+    // The close button's position is purely geometric: no unit test can see it,
+    // and the previous layout passed every other assertion here while sitting
+    // visibly — and variably — inside the right edge.
+    //
+    // The cause was two flex-1 children in one Row. The title's Flexible is
+    // loose, so it left part of its half unclaimed, and the Row's default
+    // start alignment placed that slack to the RIGHT of the button. The longer
+    // the title, the less slack, so the bug was worst with a short one.
+    for (final testCase in const [
+      ('a long title', 'A Very Long Morning Ride Through The Hills'),
+      ('a short title', 'Trip'),
+      ('no title', null),
+    ]) {
+      testWidgets('the close button stays at the right edge with '
+          '${testCase.$1}', (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: FullscreenMapPage(
+              routePoints: [
+                RoutePoint(
+                  latitude: 46.05,
+                  longitude: 14.50,
+                  altitude: 290,
+                  speed: 10,
+                  timestamp: DateTime(2026, 8, 3, 9),
+                ),
+                RoutePoint(
+                  latitude: 46.06,
+                  longitude: 14.51,
+                  altitude: 300,
+                  speed: 12,
+                  timestamp: DateTime(2026, 8, 3, 9, 1),
+                ),
+              ],
+              title: testCase.$2,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final closeButton = find.ancestor(
+          of: find.byIcon(Icons.close),
+          matching: find.byType(FloatingActionButton),
+        );
+        final screenWidth =
+            tester.view.physicalSize.width / tester.view.devicePixelRatio;
+
+        expect(
+          tester.getTopRight(closeButton).dx,
+          closeTo(screenWidth - 8, 2),
+          reason: 'it should sit 8pt from the edge regardless of the title',
+        );
+      });
+    }
   });
 
   group('RideListPage Widget', () {

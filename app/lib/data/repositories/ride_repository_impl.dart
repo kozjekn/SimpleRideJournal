@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:ride_journal/core/network/api_exceptions.dart';
+import 'package:ride_journal/core/utils/route_outline_encoder.dart';
 import 'package:ride_journal/data/datasources/local/ride_cache_local_data_source.dart';
 import 'package:ride_journal/data/datasources/local/ride_outbox_local_data_source.dart';
 import 'package:ride_journal/data/datasources/local/sync_local_data_source.dart';
@@ -136,14 +137,24 @@ class RideRepositoryImpl implements RideRepository {
   @override
   Future<List<RideSummary>> getOutboxRides() async {
     final entries = await outbox.getRides();
-    final rows = entries
-        .map(
-          (e) => e.ride.toSummary(
-            isPendingUpload: true,
-            uploadError: e.isRejected ? e.lastError : null,
-          ),
-        )
-        .toList();
+
+    final rows = entries.map((entry) {
+      final summary = entry.ride.toSummary(
+        isPendingUpload: true,
+        uploadError: entry.isRejected ? entry.lastError : null,
+      );
+
+      // The server has not evaluated this ride, so there is no outline to
+      // fetch — but the track is right here. Derived once per read rather than
+      // per scroll frame, which is the difference between a thumbnail and a
+      // stutter.
+      return summary.copyWith(
+        routeOutline: RouteOutlineEncoder.fromRoutePoints(
+          entry.ride.routePoints,
+        ),
+      );
+    }).toList();
+
     rows.sort((a, b) => b.startTime.compareTo(a.startTime));
     return rows;
   }

@@ -177,34 +177,11 @@ class _RecordRidePageState extends State<RecordRidePage>
   Widget _buildRecorder(LatLng center) {
     return Column(
       children: [
-        // The map is intentionally OUTSIDE the Consumer below: it subscribes to
-        // the provider itself, so the 1-second duration tick no longer rebuilds
-        // the whole FlutterMap subtree.
+        // The map is intentionally OUTSIDE any Consumer: it subscribes to the
+        // provider itself, so the 1-second duration tick does not rebuild the
+        // whole FlutterMap subtree.
         Expanded(child: _LiveMap(initialCenter: center)),
-
-        Consumer<RecordRideProvider>(
-          builder: (context, provider, _) {
-            return Column(
-              children: [
-                if (provider.warning != null)
-                  _WarningBanner(
-                    message: provider.warning!,
-                    onDismiss: provider.clearWarning,
-                  ),
-
-                // Web can't track with the screen off. Say so, truthfully,
-                // based on whether the wake lock is actually held.
-                if (kIsWeb && provider.state == RecordingState.recording)
-                  WebWakeLockStrip(held: provider.wakeLockHeld),
-
-                if (provider.state == RecordingState.recording)
-                  _StatsBar(provider: provider),
-
-                _ControlButton(provider: provider),
-              ],
-            );
-          },
-        ),
+        const _ControlDeck(),
       ],
     );
   }
@@ -512,33 +489,120 @@ class _WarningBanner extends StatelessWidget {
   }
 }
 
-class _StatsBar extends StatelessWidget {
-  final RecordRideProvider provider;
-
-  const _StatsBar({required this.provider});
+/// The bottom of the recording screen: a large elapsed timer, two secondary
+/// stats and the start/stop button.
+///
+/// `const`, and it takes no provider, so the deck's structure is built once. The
+/// narrow Selectors inside are what the 1 Hz tick actually rebuilds — not the
+/// map, not the warning banner, not the wake-lock strip and not the button.
+class _ControlDeck extends StatelessWidget {
+  const _ControlDeck();
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       color: Theme.of(context).colorScheme.surface,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          _LiveStat(
-            label: 'Distance',
-            value: FormatUtils.formatDistance(provider.distanceMeters),
+          Selector<RecordRideProvider, String?>(
+            selector: (_, p) => p.warning,
+            builder: (context, warning, _) => warning == null
+                ? const SizedBox.shrink()
+                : _WarningBanner(
+                    message: warning,
+                    onDismiss: context.read<RecordRideProvider>().clearWarning,
+                  ),
           ),
-          _LiveStat(
-            label: 'Duration',
-            value: FormatUtils.formatDuration(provider.elapsed),
-          ),
-          _LiveStat(
-            label: 'Speed',
-            value: FormatUtils.formatSpeed(provider.currentSpeedKmh),
+
+          // Web can't track with the screen off. Say so, truthfully, based on
+          // whether the wake lock is actually held.
+          if (kIsWeb)
+            Selector<RecordRideProvider, (RecordingState, bool)>(
+              selector: (_, p) => (p.state, p.wakeLockHeld),
+              builder: (context, s, _) => s.$1 == RecordingState.recording
+                  ? WebWakeLockStrip(held: s.$2)
+                  : const SizedBox.shrink(),
+            ),
+
+          const _TimerPanel(),
+
+          Selector<RecordRideProvider, RecordingState>(
+            selector: (_, p) => p.state,
+            builder: (context, state, child) => _ControlButton(
+              provider: context.read<RecordRideProvider>(),
+            ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The recorded time, and the two numbers next to it.
+///
+/// Rendered at rest as well as while recording, dimmed. Showing it only while
+/// recording meant tapping Start shrank the map by ~60px, which made the live
+/// map visibly re-fit its camera at the exact moment the rider was watching for
+/// the ride to begin.
+class _TimerPanel extends StatelessWidget {
+  const _TimerPanel();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // A 48pt timer plus stats plus a 60pt button leaves nothing of the map on a
+    // short screen or in landscape.
+    final compact = MediaQuery.sizeOf(context).height < 640;
+
+    return Selector<RecordRideProvider, (RecordingState, Duration, double, double)>(
+      selector: (_, p) =>
+          (p.state, p.elapsed, p.distanceMeters, p.currentSpeedKmh),
+      builder: (context, s, _) {
+        final (state, elapsed, distance, speed) = s;
+        final live = state == RecordingState.recording;
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+          child: Column(
+            children: [
+              Text(
+                FormatUtils.formatDurationClock(elapsed),
+                style: theme.textTheme.headlineLarge?.copyWith(
+                  fontSize: compact ? 34 : 48,
+                  fontWeight: FontWeight.w700,
+                  height: 1,
+                  // Tabular figures: with a 1 Hz update and proportional digits
+                  // the whole timer jitters sideways every second.
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  color: live ? Colors.white : Colors.white24,
+                ),
+              ),
+              Text(
+                live ? 'RECORDING TIME' : 'READY TO RECORD',
+                style: theme.textTheme.bodySmall?.copyWith(letterSpacing: 0.8),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _LiveStat(
+                    label: 'Distance',
+                    value: FormatUtils.formatDistance(distance),
+                    dimmed: !live,
+                  ),
+                  Container(width: 1, height: 32, color: Colors.white12),
+                  _LiveStat(
+                    label: 'Speed',
+                    value: FormatUtils.formatSpeed(speed),
+                    dimmed: !live,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -547,15 +611,29 @@ class _LiveStat extends StatelessWidget {
   final String label;
   final String value;
 
-  const _LiveStat({required this.label, required this.value});
+  /// Greyed while the deck is showing its at-rest state.
+  final bool dimmed;
+
+  const _LiveStat({
+    required this.label,
+    required this.value,
+    this.dimmed = false,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(value, style: Theme.of(context).textTheme.titleLarge),
-        Text(label, style: Theme.of(context).textTheme.bodySmall),
+        Text(
+          value,
+          style: theme.textTheme.titleLarge?.copyWith(
+            color: dimmed ? Colors.white38 : null,
+          ),
+        ),
+        Text(label, style: theme.textTheme.bodySmall),
       ],
     );
   }

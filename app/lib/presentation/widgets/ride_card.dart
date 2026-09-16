@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:ride_journal/core/utils/format_utils.dart';
+import 'package:ride_journal/core/utils/route_outline_path.dart';
 import 'package:ride_journal/domain/entities/ride_summary.dart';
+import 'package:ride_journal/presentation/widgets/pending_sync_pill.dart';
+import 'package:ride_journal/presentation/widgets/route_outline.dart';
 
 class RideCard extends StatelessWidget {
   /// A points-free list row. The card shows a name, a date and three numbers —
@@ -49,6 +52,11 @@ class RideCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // Either the server's outline or, for a ride still in the outbox, one the
+    // repository derived from the local track. A ride recorded before this
+    // feature has neither, in which case the thumbnail collapses entirely —
+    // a grey placeholder on every pre-migration row is permanent visual debt.
+    final outline = RouteOutlinePath.parse(ride.routeOutline);
 
     return Dismissible(
       key: Key(ride.id),
@@ -76,56 +84,80 @@ class RideCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           child: Padding(
             padding: const EdgeInsets.all(16),
-            child: Column(
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
                         ride.name,
                         style: theme.textTheme.titleLarge,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                    ),
-                    if (ride.isPendingUpload) ...[
-                      // Makes a failed upload self-diagnosing instead of silent.
-                      Tooltip(
-                        message: 'Not uploaded yet',
-                        child: Icon(
-                          Icons.cloud_off,
-                          size: 14,
-                          semanticLabel: 'Not uploaded yet',
-                          color: theme.colorScheme.outline,
-                        ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              FormatUtils.formatDate(ride.startTime),
+                              style: theme.textTheme.bodySmall,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (ride.isPendingUpload) ...[
+                            const SizedBox(width: 8),
+                            PendingSyncPill(error: ride.uploadError),
+                          ],
+                        ],
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          // Expanded rather than spaceAround: a long value used
+                          // to have nothing stopping it overflowing the row.
+                          Expanded(
+                            child: _StatChip(
+                              icon: Icons.straighten,
+                              value: FormatUtils.formatDistance(
+                                ride.distanceMeters,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: _StatChip(
+                              icon: Icons.timer,
+                              value: FormatUtils.formatDurationShort(
+                                ride.movingTime ?? ride.duration,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: _StatChip(
+                              icon: Icons.speed,
+                              value: FormatUtils.formatSpeed(ride.avgSpeedKmh),
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
-                    Text(
-                      FormatUtils.formatDate(ride.startTime),
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    _StatChip(
-                      icon: Icons.straighten,
-                      value: FormatUtils.formatDistance(ride.distanceMeters),
-                    ),
-                    _StatChip(
-                      icon: Icons.timer,
-                      value: FormatUtils.formatDuration(ride.duration),
-                    ),
-                    _StatChip(
-                      icon: Icons.speed,
-                      value: FormatUtils.formatSpeed(ride.avgSpeedKmh),
-                    ),
-                  ],
-                ),
+                if (outline != null) ...[
+                  const SizedBox(width: 12),
+                  RouteOutline(
+                    outline: outline,
+                    // Dimmed for a ride the server has not seen: the shape is
+                    // derived locally and will be replaced by the server's once
+                    // it uploads.
+                    color: ride.isPendingUpload
+                        ? Colors.white38
+                        : theme.colorScheme.primary,
+                  ),
+                ],
               ],
             ),
           ),
@@ -143,12 +175,25 @@ class _StatChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 16, color: Theme.of(context).colorScheme.primary),
+        Icon(icon, size: 15, color: theme.colorScheme.primary),
         const SizedBox(width: 4),
-        Text(value, style: Theme.of(context).textTheme.bodyMedium),
+        // Flexible with an ellipsis, because three of these plus a thumbnail on
+        // a 360pt phone is genuinely tight — a long distance used to overflow
+        // the row rather than truncate.
+        Flexible(
+          child: Text(
+            value,
+            style: theme.textTheme.bodySmall,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            softWrap: false,
+          ),
+        ),
       ],
     );
   }
