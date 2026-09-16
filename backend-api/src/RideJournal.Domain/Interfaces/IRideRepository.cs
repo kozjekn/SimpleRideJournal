@@ -1,5 +1,6 @@
 using RideJournal.Domain.Entities;
 using RideJournal.Domain.Enums;
+using RideJournal.Domain.Models;
 using RideJournal.Domain.ReadModels;
 
 namespace RideJournal.Domain.Interfaces;
@@ -33,4 +34,41 @@ public interface IRideRepository
         string id, string name, RideVisibility visibility, DateTime updatedAt);
 
     Task SoftDeleteAsync(string id);
+
+    // ── Evaluation ───────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Atomically takes the next unevaluated ride and stamps the claim on it.
+    /// </summary>
+    /// <remarks>
+    /// Find-and-update rather than read-then-write: the increment is what stops two
+    /// instances (or a restarted one) from evaluating the same ride twice, and it is
+    /// what makes a ride that crashes the normalizer eventually exceed
+    /// <paramref name="maxAttempts"/> instead of being retried forever.
+    /// </remarks>
+    Task<Ride?> ClaimNextForEvaluationAsync(int maxAttempts);
+
+    /// <summary>
+    /// Writes evaluation output and marks the ride evaluated. Field-scoped, so it
+    /// cannot revert a rename the owner made while the pass was running.
+    /// </summary>
+    Task ApplyEvaluationAsync(
+        string id,
+        List<NormalizedRoutePoint> normalizedPoints,
+        RideEvaluationSummary summary,
+        string? routeOutline,
+        int pointCount);
+
+    /// <summary>
+    /// Gives up on a ride once its attempts reach the cap, so it stops being
+    /// claimed. A no-op while attempts remain.
+    /// </summary>
+    Task MarkEvaluationFailedIfExhaustedAsync(string id, int maxAttempts);
+
+    // ── Share links ──────────────────────────────────────────────────────────
+
+    Task<Ride?> GetByShareTokenAsync(string token);
+
+    /// <summary>Issues or replaces the ride's share token.</summary>
+    Task SetShareTokenAsync(string id, string? token);
 }

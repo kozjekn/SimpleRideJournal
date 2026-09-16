@@ -4,6 +4,7 @@ using RideJournal.Application.Exceptions;
 using RideJournal.Application.Features.Rides.Commands;
 using RideJournal.Application.Features.Rides.Handlers;
 using RideJournal.Application.Features.Rides.Queries;
+using RideJournal.Application.Interfaces;
 using RideJournal.Application.Mapping;
 using RideJournal.Domain.Entities;
 using RideJournal.Domain.Enums;
@@ -17,6 +18,7 @@ public class RideCrudHandlerTests
 {
     private readonly Mock<IRideRepository> _rideRepo = new();
     private readonly Mock<IFollowRepository> _followRepo = new();
+    private readonly Mock<IRideEvaluationQueue> _evaluationQueue = new();
     private readonly IMapper _mapper;
 
     public RideCrudHandlerTests()
@@ -27,7 +29,7 @@ public class RideCrudHandlerTests
     [Fact]
     public async Task CreateRide_Should_Create_And_Return_Dto()
     {
-        var handler = new CreateRideCommandHandler(_rideRepo.Object, _mapper);
+        var handler = new CreateRideCommandHandler(_rideRepo.Object, _mapper, _evaluationQueue.Object);
         var request = new CreateRideRequest
         {
             Id = "ride-1",
@@ -52,7 +54,7 @@ public class RideCrudHandlerTests
     {
         // Retrying an upload after an ambiguous timeout must not fail: the id is
         // client-generated, and this used to surface as a duplicate-key 500.
-        var handler = new CreateRideCommandHandler(_rideRepo.Object, _mapper);
+        var handler = new CreateRideCommandHandler(_rideRepo.Object, _mapper, _evaluationQueue.Object);
         _rideRepo.Setup(r => r.GetByIdIncludingDeletedAsync("ride-1"))
             .ReturnsAsync(new Ride { Id = "ride-1", UserId = "user-1", Name = "Stored Ride" });
 
@@ -67,7 +69,7 @@ public class RideCrudHandlerTests
     [Fact]
     public async Task CreateRide_Should_Conflict_When_Id_Belongs_To_Another_User()
     {
-        var handler = new CreateRideCommandHandler(_rideRepo.Object, _mapper);
+        var handler = new CreateRideCommandHandler(_rideRepo.Object, _mapper, _evaluationQueue.Object);
         _rideRepo.Setup(r => r.GetByIdIncludingDeletedAsync("ride-1"))
             .ReturnsAsync(new Ride { Id = "ride-1", UserId = "other-user" });
 
@@ -77,6 +79,89 @@ public class RideCrudHandlerTests
 
         await act.Should().ThrowAsync<ConflictException>();
         _rideRepo.Verify(r => r.CreateAsync(It.IsAny<Ride>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateRide_Should_Hint_The_Evaluation_Worker()
+    {
+        // Without the hint a rider who opens the ride they just finished waits out
+        // the worker's poll interval before seeing real numbers.
+        var handler = new CreateRideCommandHandler(
+            _rideRepo.Object, _mapper, _evaluationQueue.Object);
+
+        var result = await handler.Handle(
+            new CreateRideCommand(
+                new CreateRideRequest { Id = "ride-1", Name = "Morning Ride" }, "user-1"),
+            CancellationToken.None);
+
+        result.Created.Should().BeTrue();
+        _evaluationQueue.Verify(q => q.Hint("ride-1"), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateRide_Should_Cache_The_Point_Count()
+    {
+        // The list projection reports the point count without reading the track,
+        // so it has to be stored at write time.
+        var handler = new CreateRideCommandHandler(
+            _rideRepo.Object, _mapper, _evaluationQueue.Object);
+        Ride? saved = null;
+        _rideRepo.Setup(r => r.CreateAsync(It.IsAny<Ride>()))
+            .Callback<Ride>(r => saved = r);
+
+        await handler.Handle(
+            new CreateRideCommand(
+                new CreateRideRequest
+                {
+                    Id = "ride-1",
+                    Name = "Morning Ride",
+                    RoutePoints = Enumerable.Range(0, 5)
+                        .Select(_ => new RoutePointDto()).ToList(),
+                },
+                "user-1"),
+            CancellationToken.None);
+
+        saved!.PointCount.Should().Be(5);
+    }
+
+    [Fact]
+    public async Task CreateRide_Should_Not_Hint_For_An_Idempotent_Replay()
+    {
+        // Nothing new to evaluate, and hinting would wake the worker to find the
+        // ride already evaluated.
+        var handler = new CreateRideCommandHandler(
+            _rideRepo.Object, _mapper, _evaluationQueue.Object);
+        _rideRepo.Setup(r => r.GetByIdIncludingDeletedAsync("ride-1"))
+            .ReturnsAsync(new Ride { Id = "ride-1", UserId = "user-1" });
+
+        await handler.Handle(
+            new CreateRideCommand(new CreateRideRequest { Id = "ride-1" }, "user-1"),
+            CancellationToken.None);
+
+        _evaluationQueue.Verify(q => q.Hint(It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateRide_Should_Write_Only_Name_And_Visibility()
+    {
+        // A whole-document replace here silently reverted whatever the evaluation
+        // worker had written while the rename was in flight.
+        var handler = new UpdateRideCommandHandler(_rideRepo.Object, _mapper);
+        _rideRepo.Setup(r => r.GetByIdAsync("ride-1"))
+            .ReturnsAsync(new Ride { Id = "ride-1", UserId = "user-1", Name = "Old" });
+
+        var result = await handler.Handle(
+            new UpdateRideCommand(
+                "ride-1",
+                new UpdateRideRequest { Name = "New", Visibility = RideVisibility.Public },
+                "user-1"),
+            CancellationToken.None);
+
+        result.Name.Should().Be("New");
+        _rideRepo.Verify(
+            r => r.UpdateNameAndVisibilityAsync(
+                "ride-1", "New", RideVisibility.Public, It.IsAny<DateTime>()),
+            Times.Once);
     }
 
     [Fact]

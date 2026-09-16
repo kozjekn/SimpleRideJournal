@@ -1,4 +1,5 @@
 using RideJournal.Domain.Entities;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace RideJournal.Infrastructure.Persistence;
@@ -19,6 +20,19 @@ public static class MongoDbIndexInitializer
             new CreateIndexModel<User>(
                 Builders<User>.IndexKeys.Text(u => u.DisplayName))
         });
+
+        // Drops come first: CreateManyAsync below only adds, and re-creating an
+        // index that already exists under the same name with different options is
+        // an error rather than a no-op.
+        //
+        // UserId_1_ServerUpdatedAt_1 and UserId_1_DeletedAt_1_ServerUpdatedAt_1
+        // existed only for the sync pull, which is gone; a stale index still costs
+        // a write on every ride update. ShareToken_1 was created sparse+unique,
+        // which does not do what it looks like — see the comment on its
+        // replacement below.
+        await DropIfExistsAsync(context.Rides, "UserId_1_ServerUpdatedAt_1");
+        await DropIfExistsAsync(context.Rides, "UserId_1_DeletedAt_1_ServerUpdatedAt_1");
+        await DropIfExistsAsync(context.Rides, "ShareToken_1");
 
         // Rides indexes
         await context.Rides.Indexes.CreateManyAsync(new[]
@@ -41,18 +55,25 @@ public static class MongoDbIndexInitializer
                 Builders<Ride>.IndexKeys
                     .Ascending(r => r.EvaluatedAt)
                     .Ascending(r => r.EvaluationFailedAt)),
-            // Backs the anonymous share-link lookup. Sparse: only rides with a link
-            // issued have the field at all, which is the minority.
+            // Backs the anonymous share-link lookup, and keeps tokens unique — it
+            // is a capability, so a collision would hand one rider's ride to
+            // someone holding a link to another.
+            //
+            // PARTIAL, not sparse. A sparse index only skips documents where the
+            // field is *absent*, and the driver writes ShareToken as an explicit
+            // null for every ride that has no link — so sparse+unique indexed all
+            // of them under the same null key and the second ride ever created
+            // failed with a duplicate-key error. Filtering on the field being a
+            // string indexes only rides that actually have a token.
             new CreateIndexModel<Ride>(
                 Builders<Ride>.IndexKeys.Ascending(r => r.ShareToken),
-                new CreateIndexOptions { Sparse = true, Unique = true })
+                new CreateIndexOptions<Ride>
+                {
+                    Unique = true,
+                    PartialFilterExpression =
+                        Builders<Ride>.Filter.Type(r => r.ShareToken, BsonType.String),
+                })
         });
-
-        // Indexes the sync pull needed, now that it is gone. Dropped by name
-        // because CreateManyAsync above only adds; a stale index still costs a
-        // write on every ride update.
-        await DropIfExistsAsync(context.Rides, "UserId_1_ServerUpdatedAt_1");
-        await DropIfExistsAsync(context.Rides, "UserId_1_DeletedAt_1_ServerUpdatedAt_1");
 
         // Follows indexes
         await context.Follows.Indexes.CreateManyAsync(new[]

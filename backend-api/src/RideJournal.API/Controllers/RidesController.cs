@@ -91,6 +91,39 @@ public class RidesController : ControllerBase
         return Ok(result);
     }
 
+    /// <remarks>
+    /// Idempotent, and does not change the ride's visibility — a link handed to one
+    /// person must not also publish the ride to the followers feed.
+    /// </remarks>
+    [HttpPost("{id}/share")]
+    public async Task<ActionResult<ShareLinkDto>> CreateShareLink(string id)
+    {
+        var userId = User.GetUserId();
+        var result = await _mediator.Send(new CreateShareLinkCommand(id, userId));
+        return Ok(result);
+    }
+
+    [HttpDelete("{id}/share")]
+    public async Task<ActionResult> RevokeShareLink(string id)
+    {
+        var userId = User.GetUserId();
+        await _mediator.Send(new RevokeShareLinkCommand(id, userId));
+        return NoContent();
+    }
+
+    /// <remarks>
+    /// Anonymous by design: holding the token is the authorisation, which is what
+    /// lets a rider send a private ride to someone with no account. An unknown or
+    /// revoked token answers 404, so it cannot be told apart from a wrong one.
+    /// </remarks>
+    [HttpGet("shared/{token}")]
+    [AllowAnonymous]
+    public async Task<ActionResult<RideDto>> GetSharedRide(string token)
+    {
+        var result = await _mediator.Send(new GetSharedRideQuery(token));
+        return Ok(result);
+    }
+
     [HttpGet("public/{id}")]
     [AllowAnonymous]
     public async Task<ActionResult<RideDto>> GetPublicRide(string id)

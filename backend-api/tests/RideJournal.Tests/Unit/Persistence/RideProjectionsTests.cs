@@ -1,36 +1,61 @@
 using FluentAssertions;
-using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
-using MongoDB.Driver;
 using RideJournal.Domain.Entities;
+using RideJournal.Domain.ReadModels;
 using RideJournal.Infrastructure.Persistence;
 
 namespace RideJournal.Tests.Unit.Persistence;
 
 /// <summary>
 /// Guards the one thing that makes the paginated list reads worth having: that
-/// the route point arrays really are excluded, under the element names the driver
-/// actually persists.
+/// the route point arrays really are left behind, under the element names the
+/// driver actually uses.
 /// </summary>
 public class RideProjectionsTests
 {
-    private static BsonDocument Render()
+    [Fact]
+    public void Summary_Should_Not_Request_Either_Point_Array()
     {
-        var registry = BsonSerializer.SerializerRegistry;
-        return RideProjections.Summary
-            .Render(new RenderArgs<Ride>(registry.GetSerializer<Ride>(), registry))
-            .Document;
+        RideProjections.IncludedElements.Should().NotContain(RideProjections.RoutePointsField);
+        RideProjections.IncludedElements.Should().NotContain(RideProjections.NormalizedPointsField);
     }
 
     [Fact]
-    public void Summary_Should_Exclude_Both_Point_Arrays()
+    public void Summary_Should_Request_Every_Field_The_Read_Model_Declares()
     {
-        var rendered = Render();
+        // A RideSummary property missing from the projection is not an error at
+        // read time — it silently comes back as a default, so a list row would
+        // report 0 km or a null outline with nothing to indicate why.
+        var rideMap = BsonClassMap.LookupClassMap(typeof(Ride));
 
-        rendered.Contains(RideProjections.RoutePointsField).Should().BeTrue();
-        rendered[RideProjections.RoutePointsField].ToInt32().Should().Be(0);
-        rendered.Contains(RideProjections.NormalizedPointsField).Should().BeTrue();
-        rendered[RideProjections.NormalizedPointsField].ToInt32().Should().Be(0);
+        var expected = typeof(RideSummary)
+            .GetProperties()
+            .Select(p => rideMap.AllMemberMaps.FirstOrDefault(m => m.MemberName == p.Name))
+            .Where(m => m != null)
+            .Select(m => m!.ElementName);
+
+        RideProjections.IncludedElements.Should().Contain(expected);
+    }
+
+    [Fact]
+    public void Summary_Should_Cover_Every_Read_Model_Property()
+    {
+        // Every RideSummary property must correspond to a real Ride field. One that
+        // does not is a typo or a rename, and would read back as a default forever.
+        var rideMemberNames = BsonClassMap.LookupClassMap(typeof(Ride))
+            .AllMemberMaps.Select(m => m.MemberName).ToList();
+
+        typeof(RideSummary).GetProperties().Select(p => p.Name)
+            .Should().BeSubsetOf(rideMemberNames);
+    }
+
+    [Fact]
+    public void Summary_Should_Ask_For_Id_As_Underscore_Id()
+    {
+        // The driver maps Id to _id. A hand-written "Id" would return rides with no
+        // id at all, and every list row would key on an empty string.
+        RideProjections.IncludedElements.Should().Contain("_id");
+        RideProjections.IncludedElements.Should().NotContain("Id");
     }
 
     [Fact]
@@ -38,24 +63,19 @@ public class RideProjectionsTests
     {
         // No camelCase element-name convention is registered in this solution, so
         // the driver stores C# property names verbatim. A camelCase projection
-        // would match nothing and exclude nothing, and the whole optimisation
-        // would silently do nothing while appearing to work.
-        var ridePropertyNames = BsonClassMap.LookupClassMap(typeof(Ride))
-            .AllMemberMaps
-            .Select(m => m.ElementName)
-            .ToList();
+        // would match nothing and every field would come back defaulted.
+        var rideElementNames = BsonClassMap.LookupClassMap(typeof(Ride))
+            .AllMemberMaps.Select(m => m.ElementName).ToList();
 
-        ridePropertyNames.Should().Contain(RideProjections.RoutePointsField);
-        ridePropertyNames.Should().Contain(RideProjections.NormalizedPointsField);
-        Render().Names.Should().OnlyContain(name => ridePropertyNames.Contains(name));
+        RideProjections.IncludedElements.Should().BeSubsetOf(rideElementNames);
+        RideProjections.IncludedElements.Should().Contain("StartTime");
     }
 
     [Fact]
-    public void Summary_Should_Be_Exclusion_Only_So_New_Scalar_Fields_Are_Included()
+    public void Summary_Should_Not_Read_The_Share_Token()
     {
-        // Exclusion rather than an allow-list: a field added to Ride and to
-        // RideSummary should start flowing through without also having to be
-        // remembered here, where forgetting it means a silently defaulted value.
-        Render().Names.Should().HaveCount(2);
+        // The share token is a capability, not display data. Nothing on a list row
+        // needs it, so it should not be pulled into memory on every page fetch.
+        RideProjections.IncludedElements.Should().NotContain("ShareToken");
     }
 }
