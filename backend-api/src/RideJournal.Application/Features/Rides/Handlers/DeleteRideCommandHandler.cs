@@ -15,9 +15,10 @@ public class DeleteRideCommandHandler : IRequestHandler<DeleteRideCommand, Unit>
     }
 
     /// <remarks>
-    /// Soft-deletes, so the deletion can propagate to other devices via
-    /// <c>SyncRidesResponse.DeletedRideIds</c>, and is idempotent, so a client
-    /// retrying a delete it already completed does not get a 404.
+    /// Soft-deletes rather than removing the row: the tombstone is what stops a
+    /// client that still has the ride cached from re-creating it, and the
+    /// paginated list reads all filter on it. Idempotent, so a client retrying a
+    /// delete it already completed does not get a 404.
     /// </remarks>
     public async Task<Unit> Handle(DeleteRideCommand command, CancellationToken cancellationToken)
     {

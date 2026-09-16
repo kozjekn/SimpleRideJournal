@@ -44,6 +44,8 @@ public class CreateRideCommandHandler : IRequestHandler<CreateRideCommand, Creat
         ride.UserId = command.UserId;
         ride.CreatedAt = DateTime.UtcNow;
         ride.UpdatedAt = DateTime.UtcNow;
+        // Cached so the list projection can report it without reading the track.
+        ride.PointCount = ride.RoutePoints.Count;
 
         if (string.IsNullOrEmpty(ride.Id))
             ride.Id = Guid.NewGuid().ToString();

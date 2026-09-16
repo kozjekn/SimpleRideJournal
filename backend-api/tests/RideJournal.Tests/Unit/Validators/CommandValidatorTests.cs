@@ -62,30 +62,4 @@ public class CommandValidatorTests
         validator.Validate(command).IsValid.Should().BeTrue();
     }
 
-    [Fact]
-    public void SyncRidesCommandValidator_Should_Reject_Oversized_Batch()
-    {
-        var validator = new SyncRidesCommandValidator();
-        var rides = Enumerable.Range(0, SyncRidesCommandValidator.MaxRidesPerSync + 1)
-            .Select(i => new RideDto { Id = $"ride-{i}", Name = $"Ride {i}" })
-            .ToList();
-
-        var result = validator.Validate(
-            new SyncRidesCommand(new SyncRidesRequest { Rides = rides }, "user-1"));
-
-        result.IsValid.Should().BeFalse();
-    }
-
-    [Fact]
-    public void SyncRidesCommandValidator_Should_Accept_A_Normal_Batch()
-    {
-        var validator = new SyncRidesCommandValidator();
-        var rides = Enumerable.Range(0, 5)
-            .Select(i => new RideDto { Id = $"ride-{i}", Name = $"Ride {i}" })
-            .ToList();
-
-        validator.Validate(
-                new SyncRidesCommand(new SyncRidesRequest { Rides = rides }, "user-1"))
-            .IsValid.Should().BeTrue();
-    }
 }

@@ -1,4 +1,5 @@
 using RideJournal.API.Extensions;
+using RideJournal.Application.Common;
 using RideJournal.Application.DTOs.Rides;
 using RideJournal.Application.Features.Rides.Commands;
 using RideJournal.Application.Features.Rides.Queries;
@@ -20,11 +21,17 @@ public class RidesController : ControllerBase
         _mediator = mediator;
     }
 
+    /// <remarks>
+    /// Points-free and paged. This used to return every ride the caller owned with
+    /// every route point inline, which for a few hundred rides is hundreds of
+    /// megabytes in one response.
+    /// </remarks>
     [HttpGet]
-    public async Task<ActionResult<List<RideDto>>> GetMyRides()
+    public async Task<ActionResult<PagedResult<RideSummaryDto>>> GetMyRides(
+        [FromQuery] int skip = 0, [FromQuery] int limit = Pagination.DefaultLimit)
     {
         var userId = User.GetUserId();
-        var result = await _mediator.Send(new GetUserRidesQuery(userId));
+        var result = await _mediator.Send(new GetUserRidesQuery(userId, skip, limit));
         return Ok(result);
     }
 
@@ -67,16 +74,9 @@ public class RidesController : ControllerBase
         return NoContent();
     }
 
-    [HttpPost("sync")]
-    public async Task<ActionResult<SyncRidesResponse>> SyncRides([FromBody] SyncRidesRequest request)
-    {
-        var userId = User.GetUserId();
-        var result = await _mediator.Send(new SyncRidesCommand(request, userId));
-        return Ok(result);
-    }
-
     [HttpGet("feed")]
-    public async Task<ActionResult<List<RideDto>>> GetFeed([FromQuery] int skip = 0, [FromQuery] int limit = 20)
+    public async Task<ActionResult<PagedResult<RideSummaryDto>>> GetFeed(
+        [FromQuery] int skip = 0, [FromQuery] int limit = Pagination.DefaultLimit)
     {
         var userId = User.GetUserId();
         var result = await _mediator.Send(new GetFeedRidesQuery(userId, skip, limit));
@@ -84,8 +84,8 @@ public class RidesController : ControllerBase
     }
 
     [HttpGet("user/{userId}/public")]
-    public async Task<ActionResult<List<RideDto>>> GetUserPublicRides(
-        string userId, [FromQuery] int skip = 0, [FromQuery] int limit = 20)
+    public async Task<ActionResult<PagedResult<RideSummaryDto>>> GetUserPublicRides(
+        string userId, [FromQuery] int skip = 0, [FromQuery] int limit = Pagination.DefaultLimit)
     {
         var result = await _mediator.Send(new GetPublicRidesByUserQuery(userId, skip, limit));
         return Ok(result);
