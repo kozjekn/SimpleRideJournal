@@ -1,55 +1,58 @@
 import 'package:hive/hive.dart';
 import 'package:ride_journal/core/error/exceptions.dart';
-import 'package:ride_journal/data/datasources/local/auth_local_data_source.dart';
 
-/// Sync bookkeeping: the pull cursor and which account the local ride store
-/// belongs to.
+/// Which account the local ride data belongs to, and when it was last pushed.
 ///
 /// The owner marker lives in Hive rather than secure storage because it has to be
-/// readable before auth resolves and has to survive alongside the `rides` box —
+/// readable before auth resolves and has to survive alongside the outbox —
 /// including the case where the app was killed before `logout()` ran.
+///
+/// The pull cursor that used to live here is gone: nothing is pulled any more,
+/// so there is no high-water mark to keep.
 class SyncLocalDataSource {
   static const String boxName = 'sync_meta';
   static const String _ownerKey = 'rides_owner_user_id';
 
   final Box<dynamic> _box;
-  final AuthLocalDataSource _authLocalDataSource;
 
-  SyncLocalDataSource(this._box, this._authLocalDataSource);
+  SyncLocalDataSource(this._box);
 
-  Future<String?> getRidesOwnerUserId() async =>
-      _box.get(_ownerKey) as String?;
+  Future<String?> getRidesOwnerUserId() async => _box.get(_ownerKey) as String?;
 
   Future<void> saveRidesOwnerUserId(String userId) async =>
       _box.put(_ownerKey, userId);
 
-  /// Per-user key, so re-logging in as a different account cannot inherit a
-  /// stale cursor and silently skip that account's rides.
-  Future<DateTime?> getLastSyncAt(String userId) async {
+  /// Per-user key, so signing in as a different account cannot inherit the
+  /// previous one's push history.
+  Future<DateTime?> getLastPushAt(String userId) async {
     try {
-      final scoped = _box.get(_lastSyncKey(userId)) as String?;
-      if (scoped != null) return DateTime.parse(scoped);
-      // Falls back to the pre-scoping location so an existing install keeps its
-      // cursor instead of re-pulling everything once.
-      return await _authLocalDataSource.getLastSyncAt();
+      final stored = _box.get(_lastPushKey(userId)) as String?;
+      return stored == null ? null : DateTime.parse(stored);
     } catch (e) {
-      throw DatabaseException('Failed to read last sync time: $e');
+      throw DatabaseException('Failed to read last push time: $e');
     }
   }
 
-  Future<void> saveLastSyncAt(String userId, DateTime syncedAt) async {
+  Future<void> saveLastPushAt(String userId, DateTime pushedAt) async {
     try {
-      await _box.put(_lastSyncKey(userId), syncedAt.toUtc().toIso8601String());
-      await _authLocalDataSource.saveLastSyncAt(syncedAt);
+      await _box.put(_lastPushKey(userId), pushedAt.toUtc().toIso8601String());
     } catch (e) {
-      throw DatabaseException('Failed to save last sync time: $e');
+      throw DatabaseException('Failed to save last push time: $e');
     }
   }
 
-  Future<void> clearLastSyncAt(String userId) async =>
-      _box.delete(_lastSyncKey(userId));
+  Future<void> clearLastPushAt(String userId) async =>
+      _box.delete(_lastPushKey(userId));
 
-  Future<void> clear() async => _box.clear();
+  /// Clears everything except the store schema version, which describes the
+  /// shape of the boxes on disk rather than any one account's data — wiping it
+  /// would make the next launch re-run a migration against boxes that are
+  /// already in the new shape.
+  Future<void> clear() async {
+    final version = _box.get('ride_store_schema_version');
+    await _box.clear();
+    if (version != null) await _box.put('ride_store_schema_version', version);
+  }
 
-  static String _lastSyncKey(String userId) => 'last_sync_at:$userId';
+  static String _lastPushKey(String userId) => 'last_push_at:$userId';
 }

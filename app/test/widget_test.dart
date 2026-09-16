@@ -13,6 +13,7 @@ import 'package:ride_journal/core/services/location_service.dart';
 import 'package:ride_journal/di/injection.dart';
 import 'package:ride_journal/presentation/pages/record_ride_page.dart';
 import 'package:ride_journal/domain/entities/ride.dart';
+import 'package:ride_journal/domain/entities/ride_summary.dart';
 import 'package:ride_journal/domain/entities/route_point.dart';
 import 'package:ride_journal/domain/entities/sync_outcome.dart';
 import 'package:ride_journal/domain/usecases/save_ride.dart';
@@ -128,7 +129,7 @@ class _FakeHttpHeaders implements HttpHeaders {
   dynamic noSuchMethod(Invocation invocation) => null;
 }
 
-Ride _sampleRide() => Ride(
+RideSummary _sampleRide() => RideSummary(
       id: 'ride-1',
       name: 'Morning Ride',
       distanceMeters: 15230,
@@ -137,10 +138,30 @@ Ride _sampleRide() => Ride(
       maxSpeedKmh: 82.0,
       elevationGainMeters: 120,
       startTime: DateTime(2026, 3, 15, 8, 30),
-      endTime: DateTime(2026, 3, 15, 9, 45),
-      routePoints: const [],
       updatedAt: DateTime(2026, 3, 15, 9, 45),
-      syncedAt: DateTime(2026, 3, 15, 9, 46),
+      serverUpdatedAt: DateTime(2026, 3, 15, 9, 46),
+    );
+
+/// A list row, with the fields a test cares about overridable.
+RideSummary _summary({
+  required String id,
+  required String name,
+  DateTime? startTime,
+  bool isPendingUpload = false,
+  String? uploadError,
+}) =>
+    RideSummary(
+      id: id,
+      name: name,
+      distanceMeters: 1000,
+      duration: const Duration(minutes: 10),
+      avgSpeedKmh: 6,
+      maxSpeedKmh: 12,
+      elevationGainMeters: 0,
+      startTime: startTime ?? DateTime(2026, 8, 3, 9),
+      updatedAt: startTime ?? DateTime(2026, 8, 3, 10),
+      isPendingUpload: isPendingUpload,
+      uploadError: uploadError,
     );
 
 void main() {
@@ -148,7 +169,7 @@ void main() {
     testWidgets('displays ride name, distance, duration, speed', (
       WidgetTester tester,
     ) async {
-      final ride = Ride(
+      final ride = RideSummary(
         id: '1',
         name: 'Morning Ride',
         distanceMeters: 15230,
@@ -157,8 +178,6 @@ void main() {
         maxSpeedKmh: 82.0,
         elevationGainMeters: 120,
         startTime: DateTime(2025, 3, 15, 8, 30),
-        endTime: DateTime(2025, 3, 15, 9, 45),
-        routePoints: const [],
         updatedAt: DateTime(2025, 3, 15, 9, 45),
       );
 
@@ -338,11 +357,11 @@ void main() {
       );
     }
 
-    testWidgets('a sign-in sync reaches the list without a pull-to-refresh',
+    testWidgets('a sign-in reaches the list without a pull-to-refresh',
         (tester) async {
-      // The reported bug: signing in on a fresh device synced the server's rides
-      // into Hive, but nothing re-read Hive afterwards, so the list stayed empty
-      // until the user pulled to refresh.
+      // The reported bug: signing in on a fresh device fetched the account's
+      // rides, but nothing told the list, so it stayed empty until the user
+      // pulled to refresh.
       final listProvider = MockRideListProvider();
       final repo = MockRideRepository();
       final sync = SyncProvider(repo, observeLifecycle: false);
@@ -352,24 +371,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('No rides yet'), findsOneWidget);
 
-      // What the sign-in sync pulls down lands in local storage...
-      repo.nextSyncOutcome =
-          SyncOutcome(pulled: 1, syncedAt: DateTime(2026, 8, 26));
-      listProvider.stagedLocalRides = [
-        Ride(
-          id: 'pulled-1',
-          name: 'Server Ride',
-          distanceMeters: 1000,
-          duration: const Duration(minutes: 10),
-          avgSpeedKmh: 6,
-          maxSpeedKmh: 12,
-          elevationGainMeters: 0,
-          startTime: DateTime(2026, 8, 3, 9),
-          endTime: DateTime(2026, 8, 3, 9, 10),
-          routePoints: const [],
-          updatedAt: DateTime(2026, 8, 3, 10),
-          syncedAt: DateTime(2026, 8, 3, 10),
-        ),
+      // What the account's first fetch returns.
+      repo.nextSyncOutcome = const SyncOutcome(pushed: 1);
+      listProvider.stagedRides = [
+        _summary(id: 'pulled-1', name: 'Server Ride'),
       ];
 
       await sync.onSignedIn('user-1');
@@ -401,19 +406,10 @@ void main() {
         (tester) async {
       final listProvider = MockRideListProvider()
         ..setRides([
-          Ride(
+          _summary(
             id: 'pending-1',
             name: 'Unsynced Ride',
-            distanceMeters: 1000,
-            duration: const Duration(minutes: 10),
-            avgSpeedKmh: 6,
-            maxSpeedKmh: 12,
-            elevationGainMeters: 0,
-            startTime: DateTime(2026, 8, 3, 9),
-            endTime: DateTime(2026, 8, 3, 9, 10),
-            routePoints: const [],
-            updatedAt: DateTime(2026, 8, 3, 9, 10),
-            // syncedAt null -> pending
+            isPendingUpload: true,
           ),
         ]);
 
@@ -461,25 +457,9 @@ void main() {
       expect(find.text('Morning Ride'), findsNothing);
     });
 
-    testWidgets('shows no pending banner once rides are synced', (tester) async {
-      final syncedAt = DateTime(2026, 8, 3, 9, 11);
+    testWidgets('shows no pending banner once rides are uploaded', (tester) async {
       final listProvider = MockRideListProvider()
-        ..setRides([
-          Ride(
-            id: 'synced-1',
-            name: 'Synced Ride',
-            distanceMeters: 1000,
-            duration: const Duration(minutes: 10),
-            avgSpeedKmh: 6,
-            maxSpeedKmh: 12,
-            elevationGainMeters: 0,
-            startTime: DateTime(2026, 8, 3, 9),
-            endTime: DateTime(2026, 8, 3, 9, 10),
-            routePoints: const [],
-            updatedAt: DateTime(2026, 8, 3, 9, 10),
-            syncedAt: syncedAt,
-          ),
-        ]);
+        ..setRides([_summary(id: 'synced-1', name: 'Synced Ride')]);
 
       await tester.pumpWidget(wrap(listProvider));
       await tester.pumpAndSettle();

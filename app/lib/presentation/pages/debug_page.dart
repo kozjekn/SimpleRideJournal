@@ -88,11 +88,12 @@ class _DebugPageState extends State<DebugPage> {
     try {
       final status = await _rideRepository.syncStatus();
       _addLog(
-        'Sync — pending: ${status.pendingRideIds.length} '
-        '${status.pendingRideIds}, tombstones: ${status.tombstoneIds.length} '
-        '${status.tombstoneIds}, lastSyncAt: ${status.lastSyncAt}, '
-        'owner: ${status.ridesOwnerUserId}',
-        isError: status.pendingRideIds.isNotEmpty,
+        'Outbox — rides: ${status.outboxRideIds.length} '
+        '${status.outboxRideIds}, rejected: ${status.rejectedRideIds.length} '
+        '${status.rejectedRideIds}, queued ops: ${status.queuedOpCount}, '
+        'cached rows: ${status.cachedSummaryCount}, '
+        'lastPushAt: ${status.lastPushAt}, owner: ${status.ridesOwnerUserId}',
+        isError: status.rejectedRideIds.isNotEmpty,
       );
     } catch (e) {
       _addLog('Sync status read failed: $e', isError: true);
@@ -102,10 +103,11 @@ class _DebugPageState extends State<DebugPage> {
   Future<void> _forceSync() async {
     _addLog('Forcing sync...');
     try {
-      final outcome = await _rideRepository.syncRides();
+      final outcome = await _rideRepository.pushOutbox();
       _addLog(
-        'Sync result: pushed ${outcome.pushed}, pulled ${outcome.pulled}, '
-        'deleted ${outcome.deleted}'
+        'Push result: uploaded ${outcome.pushed}, ops applied '
+        '${outcome.opsApplied}, ops dropped ${outcome.opsDropped}, '
+        'rejected ${outcome.rejected}'
         '${outcome.error != null ? ", error: ${outcome.error}" : ""}',
         isError: !outcome.succeeded,
       );

@@ -1,6 +1,8 @@
 import 'package:hive/hive.dart';
 import 'package:ride_journal/data/models/route_point_model.dart';
+import 'package:ride_journal/data/models/visibility_codec.dart';
 import 'package:ride_journal/domain/entities/ride.dart';
+import 'package:ride_journal/domain/entities/ride_summary.dart';
 
 class RideModel extends Ride {
   const RideModel({
@@ -16,7 +18,12 @@ class RideModel extends Ride {
     required super.routePoints,
     super.visibility,
     required super.updatedAt,
-    super.syncedAt,
+    super.movingTime,
+    super.elevationLossMeters,
+    super.evaluatedAt,
+    super.routeOutline,
+    super.shareToken,
+    super.serverUpdatedAt,
   });
 
   factory RideModel.fromEntity(Ride ride) {
@@ -33,10 +40,21 @@ class RideModel extends Ride {
       routePoints: ride.routePoints,
       visibility: ride.visibility,
       updatedAt: ride.updatedAt,
-      syncedAt: ride.syncedAt,
+      movingTime: ride.movingTime,
+      elevationLossMeters: ride.elevationLossMeters,
+      evaluatedAt: ride.evaluatedAt,
+      routeOutline: ride.routeOutline,
+      shareToken: ride.shareToken,
+      serverUpdatedAt: ride.serverUpdatedAt,
     );
   }
 
+  /// Local storage format.
+  ///
+  /// Every field added after the first release is read as a nullable with a
+  /// default. A hard cast would throw a TypeError on any record written by an
+  /// older build — and the outbox holds the only copy of an unsynced ride, so
+  /// that failure mode loses data rather than just a screen.
   factory RideModel.fromMap(Map<dynamic, dynamic> map) {
     final routePointsList =
         (map['routePoints'] as List<dynamic>?)
@@ -47,29 +65,45 @@ class RideModel extends Ride {
     return RideModel(
       id: map['id'] as String,
       name: map['name'] as String,
-      distanceMeters: (map['distanceMeters'] as num).toDouble(),
-      duration: Duration(milliseconds: map['durationMs'] as int),
-      avgSpeedKmh: (map['avgSpeedKmh'] as num).toDouble(),
-      maxSpeedKmh: (map['maxSpeedKmh'] as num).toDouble(),
-      elevationGainMeters: (map['elevationGainMeters'] as num).toDouble(),
+      distanceMeters: (map['distanceMeters'] as num?)?.toDouble() ?? 0,
+      duration: Duration(milliseconds: (map['durationMs'] as num?)?.toInt() ?? 0),
+      avgSpeedKmh: (map['avgSpeedKmh'] as num?)?.toDouble() ?? 0,
+      maxSpeedKmh: (map['maxSpeedKmh'] as num?)?.toDouble() ?? 0,
+      elevationGainMeters:
+          (map['elevationGainMeters'] as num?)?.toDouble() ?? 0,
       startTime: DateTime.fromMillisecondsSinceEpoch(map['startTime'] as int),
-      endTime: map['endTime'] != null
-          ? DateTime.fromMillisecondsSinceEpoch(map['endTime'] as int)
-          : null,
+      endTime: _epoch(map['endTime']),
       routePoints: routePointsList,
-      visibility: RideVisibility.values[map['visibility'] as int? ?? 0],
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.fromMillisecondsSinceEpoch(map['updatedAt'] as int)
-          : DateTime.now(),
-      syncedAt: map['syncedAt'] != null
-          ? DateTime.fromMillisecondsSinceEpoch(map['syncedAt'] as int)
+      visibility: parseVisibility(map['visibility']),
+      // A record with no updatedAt is old enough that it predates the field.
+      // Defaulting to now makes it look freshly edited, which is the safe
+      // direction: a re-push of a ride the server already has is a no-op,
+      // whereas treating it as synced would drop it.
+      updatedAt: _epoch(map['updatedAt']) ?? DateTime.now(),
+      movingTime: map['movingTimeMs'] != null
+          ? Duration(milliseconds: (map['movingTimeMs'] as num).toInt())
           : null,
+      elevationLossMeters: (map['elevationLossMeters'] as num?)?.toDouble(),
+      evaluatedAt: _epoch(map['evaluatedAt']),
+      routeOutline: map['routeOutline'] as String?,
+      shareToken: map['shareToken'] as String?,
+      // `syncedAt` is the pre-outbox field name, and records written before the
+      // store rework only have that one. It meant "the server had this ride as
+      // of here", which is what serverUpdatedAt means for every decision that
+      // reads it — including the migration's, where treating a legacy record as
+      // never-uploaded would re-send every historical ride's full track.
+      serverUpdatedAt:
+          _epoch(map['serverUpdatedAt']) ?? _epoch(map['syncedAt']),
     );
   }
 
   factory RideModel.fromJson(Map<String, dynamic> json) {
-    final routePointsList =
-        (json['routePoints'] as List<dynamic>?)
+    // The server sends the full normalized track on the detail response, and it
+    // is what the charts plot. Fall back to the raw track for a ride the server
+    // has not evaluated yet.
+    final rawPoints = (json['normalizedPoints'] as List<dynamic>?) ??
+        (json['routePoints'] as List<dynamic>?);
+    final routePointsList = rawPoints
             ?.map((e) => RoutePointModel.fromJson(e as Map<String, dynamic>))
             .toList() ??
         [];
@@ -77,25 +111,40 @@ class RideModel extends Ride {
     return RideModel(
       id: json['id'] as String,
       name: json['name'] as String,
-      distanceMeters: (json['distanceMeters'] as num).toDouble(),
-      duration: Duration(milliseconds: (json['durationMs'] as num).toInt()),
-      avgSpeedKmh: (json['avgSpeedKmh'] as num).toDouble(),
-      maxSpeedKmh: (json['maxSpeedKmh'] as num).toDouble(),
-      elevationGainMeters: (json['elevationGainMeters'] as num).toDouble(),
+      distanceMeters: (json['distanceMeters'] as num?)?.toDouble() ?? 0,
+      // `totalTimeMs` first, so either shape of the wire contract works.
+      duration: Duration(
+        milliseconds:
+            ((json['totalTimeMs'] ?? json['durationMs']) as num?)?.toInt() ?? 0,
+      ),
+      avgSpeedKmh: (json['avgSpeedKmh'] as num?)?.toDouble() ?? 0,
+      maxSpeedKmh: (json['maxSpeedKmh'] as num?)?.toDouble() ?? 0,
+      elevationGainMeters:
+          (json['elevationGainMeters'] as num?)?.toDouble() ?? 0,
       // .toLocal(): the server sends UTC, and without this every ride would
       // render in UTC on the receiving device.
       startTime: DateTime.parse(json['startTime'] as String).toLocal(),
-      endTime: json['endTime'] != null
-          ? DateTime.parse(json['endTime'] as String).toLocal()
-          : null,
+      endTime: _iso(json['endTime']),
       routePoints: routePointsList,
-      visibility: _parseVisibility(json['visibility']),
-      updatedAt: DateTime.parse(json['updatedAt'] as String).toLocal(),
-      syncedAt: json['syncedAt'] != null
-          ? DateTime.parse(json['syncedAt'] as String).toLocal()
+      visibility: parseVisibility(json['visibility']),
+      updatedAt: _iso(json['updatedAt']) ?? DateTime.now(),
+      movingTime: json['movingTimeMs'] != null
+          ? Duration(milliseconds: (json['movingTimeMs'] as num).toInt())
           : null,
+      elevationLossMeters: (json['elevationLossMeters'] as num?)?.toDouble(),
+      evaluatedAt: _iso(json['evaluatedAt']),
+      routeOutline: json['routeOutline'] as String?,
+      shareToken: json['shareToken'] as String?,
+      serverUpdatedAt: _iso(json['serverUpdatedAt']),
     );
   }
+
+  static DateTime? _epoch(dynamic value) => value == null
+      ? null
+      : DateTime.fromMillisecondsSinceEpoch((value as num).toInt());
+
+  static DateTime? _iso(dynamic value) =>
+      value == null ? null : DateTime.parse(value as String).toLocal();
 
   Map<String, dynamic> toMap() {
     return {
@@ -113,18 +162,25 @@ class RideModel extends Ride {
           .toList(),
       'visibility': visibility.index,
       'updatedAt': updatedAt.millisecondsSinceEpoch,
-      'syncedAt': syncedAt?.millisecondsSinceEpoch,
+      'movingTimeMs': movingTime?.inMilliseconds,
+      'elevationLossMeters': elevationLossMeters,
+      'evaluatedAt': evaluatedAt?.millisecondsSinceEpoch,
+      'routeOutline': routeOutline,
+      'shareToken': shareToken,
+      'serverUpdatedAt': serverUpdatedAt?.millisecondsSinceEpoch,
     };
   }
 
-  /// Wire format. All timestamps are UTC with a trailing `Z`.
+  /// Upload format. All timestamps are UTC with a trailing `Z`.
   ///
   /// Sending local time with no offset made the server parse it as `Unspecified`
-  /// and compare it against `DateTime.UtcNow` — and sync conflict resolution is
-  /// built entirely on these timestamps.
+  /// and compare it against `DateTime.UtcNow`.
   ///
-  /// `syncedAt` is deliberately omitted (device-local state) and so is `userId`
-  /// (server-authoritative, taken from the JWT).
+  /// Omitted on purpose: `userId` (server-authoritative, taken from the JWT) and
+  /// every evaluation field — `movingTime`, `elevationLoss`, `evaluatedAt`,
+  /// `routeOutline`, `serverUpdatedAt`, `shareToken`. Those are the server's
+  /// answers, and a device that could send `evaluatedAt` could mark its own raw
+  /// numbers as server-verified.
   Map<String, dynamic> toJson() {
     return {
       'id': id,
@@ -139,7 +195,7 @@ class RideModel extends Ride {
       'routePoints': routePoints
           .map((p) => RoutePointModel.fromEntity(p).toJson())
           .toList(),
-      'visibility': _visibilityToString(visibility),
+      'visibility': visibilityToString(visibility),
       'updatedAt': updatedAt.toUtc().toIso8601String(),
     };
   }
@@ -158,37 +214,30 @@ class RideModel extends Ride {
       routePoints: routePoints,
       visibility: visibility,
       updatedAt: updatedAt,
-      syncedAt: syncedAt,
+      movingTime: movingTime,
+      elevationLossMeters: elevationLossMeters,
+      evaluatedAt: evaluatedAt,
+      routeOutline: routeOutline,
+      shareToken: shareToken,
+      serverUpdatedAt: serverUpdatedAt,
     );
   }
 
-  static RideVisibility _parseVisibility(dynamic value) {
-    if (value is int) return RideVisibility.values[value];
-    if (value is String) {
-      switch (value.toLowerCase()) {
-        case 'private':
-          return RideVisibility.private_;
-        case 'followers':
-          return RideVisibility.followers;
-        case 'public':
-          return RideVisibility.public_;
-      }
-    }
-    return RideVisibility.private_;
-  }
-
-  static String _visibilityToString(RideVisibility v) {
-    switch (v) {
-      case RideVisibility.private_:
-        return 'Private';
-      case RideVisibility.followers:
-        return 'Followers';
-      case RideVisibility.public_:
-        return 'Public';
-    }
-  }
+  /// Projection into a list row, for pinning an outbox ride or seeding the cache
+  /// from a create response.
+  RideSummary toSummary({bool isPendingUpload = false, String? uploadError}) =>
+      RideSummary.fromRide(
+        toEntity(),
+        isPendingUpload: isPendingUpload,
+        uploadError: uploadError,
+      );
 }
 
+/// Retained so the legacy `rides` box can still be read during migration.
+///
+/// Never reuse typeId 0 or 1. Hive resolves adapters by id with no class check,
+/// so a different class registered on an occupied id hands the old bytes to the
+/// wrong reader — and that happens at box-open, before any app code runs.
 class RideAdapter extends TypeAdapter<RideModel> {
   @override
   final int typeId = 0;

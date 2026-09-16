@@ -6,6 +6,14 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:ride_journal/core/config/env_config.dart';
 
 class ApiClient {
+  /// Set on a request that must go out unauthenticated.
+  ///
+  /// Needed for the public share-link read: without it a stale token left in
+  /// secure storage is attached anyway, 401s, triggers a refresh and a
+  /// session-expired signal — so a share link would break for exactly the people
+  /// who had once signed in on that browser, and work for everyone else.
+  static const String skipAuthExtra = 'skipAuth';
+
   static const String _accessTokenKey = 'access_token';
   static const String _refreshTokenKey = 'refresh_token';
   static const String _expiresAtKey = 'expires_at';
@@ -36,9 +44,11 @@ class ApiClient {
 
     _dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) async {
-        final token = await _secureStorage.read(key: _accessTokenKey);
-        if (token != null) {
-          options.headers['Authorization'] = 'Bearer $token';
+        if (options.extra[skipAuthExtra] != true) {
+          final token = await _secureStorage.read(key: _accessTokenKey);
+          if (token != null) {
+            options.headers['Authorization'] = 'Bearer $token';
+          }
         }
         handler.next(options);
       },
@@ -49,8 +59,14 @@ class ApiClient {
         // otherwise a retry that also 401s recurses.
         final isAuthCall = options.path.contains('/api/auth/');
         final alreadyRetried = options.extra['retried'] == true;
+        // A request that deliberately carried no credentials has no session to
+        // refresh, and refreshing on its behalf would expire the real one.
+        final skipsAuth = options.extra[skipAuthExtra] == true;
 
-        if (error.response?.statusCode == 401 && !isAuthCall && !alreadyRetried) {
+        if (error.response?.statusCode == 401 &&
+            !isAuthCall &&
+            !alreadyRetried &&
+            !skipsAuth) {
           final refreshed = await _refresh();
           if (refreshed) {
             final token = await _secureStorage.read(key: _accessTokenKey);

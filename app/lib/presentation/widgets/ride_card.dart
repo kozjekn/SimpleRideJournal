@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:ride_journal/core/utils/format_utils.dart';
-import 'package:ride_journal/domain/entities/ride.dart';
+import 'package:ride_journal/domain/entities/ride_summary.dart';
 
 class RideCard extends StatelessWidget {
-  final Ride ride;
+  /// A points-free list row. The card shows a name, a date and three numbers —
+  /// it never needed the track, and a list of full rides was the payload problem
+  /// the summary shape exists to fix.
+  final RideSummary ride;
   final VoidCallback onTap;
   final VoidCallback? onDismissed;
 
@@ -86,7 +89,7 @@ class RideCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (ride.isPendingSync) ...[
+                    if (ride.isPendingUpload) ...[
                       // Makes a failed upload self-diagnosing instead of silent.
                       Tooltip(
                         message: 'Not uploaded yet',

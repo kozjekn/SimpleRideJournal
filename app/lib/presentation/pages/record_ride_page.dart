@@ -606,14 +606,13 @@ class _ControlButton extends StatelessWidget {
             final navigator = Navigator.of(context);
             final ride = await provider.stopRecording();
             if (ride == null) return;
+            // Unconditional. The upload is deliberately not awaited here — that
+            // would hold the Stop button behind a multi-megabyte request on a bad
+            // connection, at the exact moment the rider wants to put the phone
+            // away — so at this instant the ride is always still pending. The
+            // list's own badge reports what happens next.
             messenger.showSnackBar(
-              SnackBar(
-                content: Text(
-                  ride.isPendingSync
-                      ? 'Ride saved — will upload when you\'re online'
-                      : 'Ride saved and uploaded',
-                ),
-              ),
+              const SnackBar(content: Text('Ride saved — uploading…')),
             );
             navigator.pop();
           },

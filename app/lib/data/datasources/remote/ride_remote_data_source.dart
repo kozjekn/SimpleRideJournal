@@ -2,51 +2,80 @@ import 'package:dio/dio.dart';
 import 'package:ride_journal/core/network/api_client.dart';
 import 'package:ride_journal/core/network/api_exceptions.dart';
 import 'package:ride_journal/data/models/ride_model.dart';
+import 'package:ride_journal/data/models/ride_summary_model.dart';
+import 'package:ride_journal/data/models/visibility_codec.dart';
+import 'package:ride_journal/domain/entities/paged_result.dart';
+import 'package:ride_journal/domain/entities/ride.dart';
 
-abstract class RideRemoteDataSource {
-  Future<List<RideModel>> getAllRides();
-  Future<RideModel?> getRideById(String id);
-  Future<void> saveRide(RideModel ride);
-  Future<void> updateRide(RideModel ride);
-  Future<void> deleteRide(String id);
+/// A ride's public share link.
+class ShareLink {
+  final String token;
+  final String url;
 
-  /// Pushes [localRides] and pulls anything written after [lastSyncAt].
-  /// Pass an empty list to pull only.
-  Future<SyncResponse> syncRides(
-    List<RideModel> localRides,
-    DateTime? lastSyncAt,
-  );
-
-  Future<List<RideModel>> getFeed({int skip, int limit});
-  Future<List<RideModel>> getPublicRides(String userId, {int skip, int limit});
+  const ShareLink({required this.token, required this.url});
 }
 
-/// Mirrors the backend `SyncRidesResponse`.
-class SyncResponse {
-  /// Cursor for the next pull. Server clock — never compared against a local one.
-  final DateTime syncedAt;
-  final List<RideModel> updatedRides;
-  final List<String> deletedRideIds;
-  final bool hasMore;
+abstract class RideRemoteDataSource {
+  /// One page of the caller's own rides, newest first and points-free.
+  Future<PagedResult<RideSummaryModel>> getMyRides({int skip, int limit});
 
-  const SyncResponse({
-    required this.syncedAt,
-    required this.updatedRides,
-    required this.deletedRideIds,
-    required this.hasMore,
+  /// The full ride including its track. Null on 404.
+  Future<RideModel?> getRideById(String id);
+
+  /// Create-or-return.
+  ///
+  /// Idempotent on the client-generated id, so a retry after an ambiguous
+  /// timeout converges rather than duplicating. Returns what the server actually
+  /// stored, so the caller can seed its cache without a second request.
+  Future<RideModel> createRide(RideModel ride);
+
+  /// Rename / visibility change.
+  Future<RideModel> patchRide(
+    String id, {
+    String? name,
+    RideVisibility? visibility,
   });
+
+  Future<void> deleteRide(String id);
+
+  Future<PagedResult<RideSummaryModel>> getFeed({int skip, int limit});
+  Future<PagedResult<RideSummaryModel>> getPublicRides(
+    String userId, {
+    int skip,
+    int limit,
+  });
+
+  Future<ShareLink> createShareLink(String rideId);
+  Future<void> revokeShareLink(String rideId);
+
+  /// Reads a shared ride with no credentials at all. Null on 404.
+  Future<RideModel?> getSharedRide(String token);
 }
 
 class RideRemoteDataSourceImpl implements RideRemoteDataSource {
+  /// A 3 h recording at 1 Hz is ~11k points (~1.6 MB) and an all-day tour
+  /// several times that. The client's global 30 s receive timeout would kill
+  /// such an upload part-way through, every time, on a slow connection.
+  static const Duration _largeBodyTimeout = Duration(minutes: 2);
+
   final ApiClient _apiClient;
 
   RideRemoteDataSourceImpl(this._apiClient);
 
   @override
-  Future<List<RideModel>> getAllRides() async {
+  Future<PagedResult<RideSummaryModel>> getMyRides({
+    int skip = 0,
+    int limit = 20,
+  }) async {
     try {
-      final response = await _apiClient.dio.get('/api/rides');
-      return _parseRideList(response.data);
+      // skip/limit, not page/pageSize: those are the names the controller binds,
+      // and getting them wrong is silent — the server just serves page one every
+      // time.
+      final response = await _apiClient.dio.get(
+        '/api/rides',
+        queryParameters: {'skip': skip, 'limit': limit},
+      );
+      return _parsePage(response.data, requestedLimit: limit);
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
     }
@@ -64,18 +93,37 @@ class RideRemoteDataSourceImpl implements RideRemoteDataSource {
   }
 
   @override
-  Future<void> saveRide(RideModel ride) async {
+  Future<RideModel> createRide(RideModel ride) async {
     try {
-      await _apiClient.dio.post('/api/rides', data: ride.toJson());
+      final response = await _apiClient.dio.post(
+        '/api/rides',
+        data: ride.toJson(),
+        options: Options(
+          sendTimeout: _largeBodyTimeout,
+          receiveTimeout: _largeBodyTimeout,
+        ),
+      );
+      return RideModel.fromJson(response.data as Map<String, dynamic>);
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
     }
   }
 
   @override
-  Future<void> updateRide(RideModel ride) async {
+  Future<RideModel> patchRide(
+    String id, {
+    String? name,
+    RideVisibility? visibility,
+  }) async {
     try {
-      await _apiClient.dio.put('/api/rides/${ride.id}', data: ride.toJson());
+      // Only the fields that actually changed, so a rename cannot also
+      // rewrite visibility back to whatever this device last saw.
+      final body = <String, dynamic>{};
+      if (name != null) body['name'] = name;
+      if (visibility != null) body['visibility'] = visibilityToString(visibility);
+
+      final response = await _apiClient.dio.put('/api/rides/$id', data: body);
+      return RideModel.fromJson(response.data as Map<String, dynamic>);
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
     }
@@ -91,72 +139,23 @@ class RideRemoteDataSourceImpl implements RideRemoteDataSource {
   }
 
   @override
-  Future<SyncResponse> syncRides(
-    List<RideModel> localRides,
-    DateTime? lastSyncAt,
-  ) async {
+  Future<PagedResult<RideSummaryModel>> getFeed({
+    int skip = 0,
+    int limit = 20,
+  }) async {
     try {
-      final response = await _apiClient.dio.post(
-        '/api/rides/sync',
-        data: {
-          // Previously never sent, so the server could not do a delta pull.
-          'lastSyncAt': lastSyncAt?.toUtc().toIso8601String(),
-          'rides': localRides.map((r) => r.toJson()).toList(),
-        },
-        // The global 30s receiveTimeout would kill a large first pull, and a
-        // full push of long rides can take a while to upload.
-        options: Options(
-          sendTimeout: const Duration(minutes: 2),
-          receiveTimeout: const Duration(minutes: 2),
-        ),
-      );
-
-      final data = response.data as Map<String, dynamic>? ?? const {};
-
-      // Null-safe throughout: the old code read a non-existent `serverRides` key
-      // and cast null to List, throwing a TypeError that escaped the DioException
-      // catch entirely.
-      final updated = (data['updatedRides'] as List<dynamic>? ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .map(RideModel.fromJson)
-          .toList();
-
-      final deleted = (data['deletedRideIds'] as List<dynamic>? ?? const [])
-          .whereType<String>()
-          .toList();
-
-      final syncedAtRaw = data['syncedAt'] as String?;
-
-      return SyncResponse(
-        syncedAt: syncedAtRaw != null
-            ? DateTime.parse(syncedAtRaw)
-            : DateTime.now().toUtc(),
-        updatedRides: updated,
-        deletedRideIds: deleted,
-        hasMore: data['hasMore'] as bool? ?? false,
-      );
-    } on DioException catch (e) {
-      throw ApiException.fromDioError(e);
-    }
-  }
-
-  @override
-  Future<List<RideModel>> getFeed({int skip = 0, int limit = 20}) async {
-    try {
-      // skip/limit, not page/pageSize: the controller binds these names, so the
-      // old params were dropped and every page returned the same first rows.
       final response = await _apiClient.dio.get(
         '/api/rides/feed',
         queryParameters: {'skip': skip, 'limit': limit},
       );
-      return _parseRideList(response.data);
+      return _parsePage(response.data, requestedLimit: limit);
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
     }
   }
 
   @override
-  Future<List<RideModel>> getPublicRides(
+  Future<PagedResult<RideSummaryModel>> getPublicRides(
     String userId, {
     int skip = 0,
     int limit = 20,
@@ -166,17 +165,84 @@ class RideRemoteDataSourceImpl implements RideRemoteDataSource {
         '/api/rides/user/$userId/public',
         queryParameters: {'skip': skip, 'limit': limit},
       );
-      return _parseRideList(response.data);
+      return _parsePage(response.data, requestedLimit: limit);
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
     }
   }
 
-  static List<RideModel> _parseRideList(dynamic data) {
-    final list = data as List<dynamic>? ?? const [];
-    return list
+  @override
+  Future<ShareLink> createShareLink(String rideId) async {
+    try {
+      final response = await _apiClient.dio.post('/api/rides/$rideId/share');
+      final data = response.data as Map<String, dynamic>;
+      return ShareLink(
+        token: data['token'] as String,
+        url: data['url'] as String,
+      );
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    }
+  }
+
+  @override
+  Future<void> revokeShareLink(String rideId) async {
+    try {
+      await _apiClient.dio.delete('/api/rides/$rideId/share');
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    }
+  }
+
+  @override
+  Future<RideModel?> getSharedRide(String token) async {
+    try {
+      final response = await _apiClient.dio.get(
+        '/api/rides/shared/$token',
+        // A stale token in secure storage would otherwise be attached, 401, and
+        // trigger a refresh and a session-expired signal — so a share link would
+        // fail for anyone who had ever signed in on this browser, and only for
+        // them.
+        options: Options(extra: const {ApiClient.skipAuthExtra: true}),
+      );
+      return RideModel.fromJson(response.data as Map<String, dynamic>);
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return null;
+      throw ApiException.fromDioError(e);
+    }
+  }
+
+  /// Parses a paged envelope, tolerating a bare list.
+  ///
+  /// Null-safe throughout: the previous parser read a key that did not exist and
+  /// cast null to List, throwing a TypeError that escaped the DioException catch
+  /// entirely and surfaced as an unhandled crash.
+  static PagedResult<RideSummaryModel> _parsePage(
+    dynamic data, {
+    required int requestedLimit,
+  }) {
+    if (data is List) {
+      final items = data
+          .whereType<Map<String, dynamic>>()
+          .map(RideSummaryModel.fromJson)
+          .toList();
+      return PagedResult(
+        items: items,
+        hasMore: items.length >= requestedLimit,
+      );
+    }
+
+    final map = data as Map<String, dynamic>? ?? const {};
+    final items = (map['items'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()
-        .map(RideModel.fromJson)
+        .map(RideSummaryModel.fromJson)
         .toList();
+
+    return PagedResult(
+      items: items,
+      // Falls back to the length heuristic rather than silently ending the list
+      // if the key is ever missing or renamed.
+      hasMore: map['hasMore'] as bool? ?? items.length >= requestedLimit,
+    );
   }
 }
