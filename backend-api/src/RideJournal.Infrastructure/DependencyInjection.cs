@@ -23,8 +23,20 @@ public static class DependencyInjection
         services.Configure<MongoDbSettings>(configuration.GetSection("MongoDb"));
         services.Configure<JwtSettings>(configuration.GetSection("Jwt"));
         services.Configure<GoogleAuthSettings>(configuration.GetSection("GoogleAuth"));
-        services.Configure<AppSettings>(configuration.GetSection("App"));
         services.Configure<RideEvaluationSettings>(configuration.GetSection("RideEvaluation"));
+
+        // Validated rather than merely bound: an empty PublicBaseUrl still binds
+        // happily and yields share links like "/ride/{token}" — relative, silently
+        // unopenable for the recipient, and only discovered once someone sends one.
+        // Refusing to start is the cheaper failure.
+        services.AddOptions<AppSettings>()
+            .Bind(configuration.GetSection("App"))
+            .Validate(
+                settings => Uri.TryCreate(settings.PublicBaseUrl, UriKind.Absolute, out var uri)
+                            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps),
+                "App:PublicBaseUrl must be an absolute http(s) URL — share links are "
+                + "built from it and are unusable without a host.")
+            .ValidateOnStart();
 
         // MongoDB
         services.AddSingleton<MongoDbContext>();

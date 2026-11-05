@@ -1,3 +1,4 @@
+import 'package:ride_journal/data/models/user_summary_model.dart';
 import 'package:ride_journal/data/models/visibility_codec.dart';
 import 'package:ride_journal/domain/entities/ride_summary.dart';
 
@@ -21,6 +22,7 @@ class RideSummaryModel extends RideSummary {
     super.serverUpdatedAt,
     super.isPendingUpload,
     super.uploadError,
+    super.rider,
   });
 
   factory RideSummaryModel.fromEntity(RideSummary summary) {
@@ -43,6 +45,7 @@ class RideSummaryModel extends RideSummary {
       serverUpdatedAt: summary.serverUpdatedAt,
       isPendingUpload: summary.isPendingUpload,
       uploadError: summary.uploadError,
+      rider: summary.rider,
     );
   }
 
@@ -97,6 +100,8 @@ class RideSummaryModel extends RideSummary {
       evaluatedAt: _iso(json['evaluatedAt']),
       updatedAt: _iso(json['updatedAt']) ?? DateTime.now(),
       serverUpdatedAt: _iso(json['serverUpdatedAt']),
+      // Feed rows only; absent on every other list endpoint.
+      rider: UserSummaryModel.fromJsonOrNull(json['rider']),
     );
   }
 
@@ -113,6 +118,10 @@ class RideSummaryModel extends RideSummary {
   /// this device's outbox, and the cache only ever holds rides the server has
   /// already accepted. Persisting them would let a stale "not synced" badge
   /// survive a restart on a ride that uploaded fine.
+  ///
+  /// `rider` is absent for a different reason: only the feed sends one, and the
+  /// feed is served straight from the network and never written here. Caching it
+  /// would only create a way for a renamed rider to stay renamed on disk.
   Map<String, dynamic> toMap() {
     return {
       'id': id,
@@ -153,5 +162,6 @@ class RideSummaryModel extends RideSummary {
     serverUpdatedAt: serverUpdatedAt,
     isPendingUpload: isPendingUpload,
     uploadError: uploadError,
+    rider: rider,
   );
 }

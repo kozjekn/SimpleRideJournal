@@ -344,14 +344,6 @@ class FakeRideRemote implements RideRemoteDataSource {
       const PagedResult.empty();
 
   @override
-  Future<PagedResult<RideSummaryModel>> getPublicRides(
-    String userId, {
-    int skip = 0,
-    int limit = 20,
-  }) async =>
-      const PagedResult.empty();
-
-  @override
   Future<ShareLink> createShareLink(String rideId) async =>
       ShareLink(token: 'tok-$rideId', url: 'https://x/ride/tok-$rideId');
 

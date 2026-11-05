@@ -19,12 +19,6 @@
 - [ ] Ride export — GPX/KML
 - [ ] Push notifications — notify when followed users post new rides
 
-### Sync
-
-- [ ] Connectivity-triggered sync — sync currently retries on app resume, save and
-      pull-to-refresh; a `connectivity_plus` listener would retry the moment the
-      network returns
-
 ### Settings
 
 - [ ] User settings — units (km/mi), map style, recording interval
@@ -35,10 +29,9 @@
 
 - [x] When Start Ride is opened, load map and Start Ride button only once the
       current location is known
-- [ ] Search for user broken
-  - [ ] Check feed
-    - The feed returns bare `RideSummaryDto` with no rider attached, so entries
-      can't show who rode them — unrelated to the search cast bug, still open
+- [x] Search for user broken
+  - [x] Check feed — feed rows now carry a `rider` and are captioned with it,
+        tappable through to that rider's profile
   - [x] Check profile page
 
 ### Release & signing

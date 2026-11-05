@@ -1,3 +1,4 @@
+using RideJournal.Application.DTOs.Users;
 using RideJournal.Domain.Enums;
 
 namespace RideJournal.Application.DTOs.Rides;
@@ -48,4 +49,11 @@ public class RideSummaryDto
 
     public DateTime UpdatedAt { get; set; }
     public DateTime ServerUpdatedAt { get; set; }
+
+    /// <summary>
+    /// Who rode it. Populated only by the feed, where rows belong to other people;
+    /// null everywhere else, which is what keeps "my rides" from captioning every
+    /// row with the reader's own name.
+    /// </summary>
+    public UserSummaryDto? Rider { get; set; }
 }

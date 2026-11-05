@@ -17,12 +17,11 @@ public interface IRideRepository
     Task<Ride?> GetByIdIncludingDeletedAsync(string id);
 
     // ── List reads ───────────────────────────────────────────────────────────
-    // All three return RideSummary through a projection that excludes the route
-    // point arrays. Callers over-fetch by one to derive a has-more flag.
+    // Both return RideSummary through a projection that excludes the route point
+    // arrays. Callers over-fetch by one to derive a has-more flag.
 
     Task<List<RideSummary>> GetSummariesByUserIdAsync(string userId, int skip, int limit);
     Task<List<RideSummary>> GetFeedSummariesAsync(List<string> followeeIds, int skip, int limit);
-    Task<List<RideSummary>> GetPublicSummariesByUserIdAsync(string userId, int skip, int limit);
 
     Task CreateAsync(Ride ride);
 

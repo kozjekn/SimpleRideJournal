@@ -22,6 +22,13 @@ public class ShareLinkBuilder : IShareLinkBuilder
     /// at that switch, and a share link's whole point is to outlive the session
     /// that created it.
     /// </remarks>
-    public string BuildUrl(string token) =>
-        $"{_settings.PublicBaseUrl.TrimEnd('/')}/ride/{token}";
+    public string BuildUrl(string token)
+    {
+        // Composed through Uri rather than concatenated: a base URL carrying a path
+        // ("https://host/app") has to keep it, and string joining either drops it or
+        // doubles the separator. The trailing slash is what makes Uri treat the base
+        // as a directory instead of replacing its last segment.
+        var baseUri = new Uri(_settings.PublicBaseUrl.TrimEnd('/') + "/", UriKind.Absolute);
+        return new Uri(baseUri, $"ride/{Uri.EscapeDataString(token)}").ToString();
+    }
 }

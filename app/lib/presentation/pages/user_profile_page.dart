@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:ride_journal/di/injection.dart';
 import 'package:ride_journal/domain/entities/user_summary.dart';
 import 'package:ride_journal/presentation/providers/auth_provider.dart';
 import 'package:ride_journal/presentation/providers/user_profile_provider.dart';
@@ -8,6 +9,23 @@ class UserProfilePage extends StatefulWidget {
   final String userId;
 
   const UserProfilePage({super.key, required this.userId});
+
+  /// The only way to push this page.
+  ///
+  /// It resolves [UserProfileProvider] from the tree, and that provider is scoped
+  /// to the Profile tab — a bare `MaterialPageRoute` is a sibling of the tab, so
+  /// the lookup throws from `build()` and Flutter renders a blank ErrorWidget. A
+  /// white screen, not a stack trace, which is why this seam exists rather than a
+  /// note asking callers to remember.
+  ///
+  /// A fresh provider per route, so opening a follower's profile from a profile
+  /// does not overwrite the one underneath it.
+  static Route<void> route(String userId) => MaterialPageRoute<void>(
+        builder: (_) => ChangeNotifierProvider(
+          create: (_) => sl<UserProfileProvider>(),
+          child: UserProfilePage(userId: userId),
+        ),
+      );
 
   @override
   State<UserProfilePage> createState() => _UserProfilePageState();
@@ -103,14 +121,17 @@ class _UserProfilePageState extends State<UserProfilePage>
                         fontWeight: FontWeight.bold,
                       ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  profile.email,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodyMedium
-                      ?.copyWith(color: Colors.grey),
-                ),
+                // Only ever your own: the server withholds it on other profiles.
+                if (profile.email != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    profile.email!,
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodyMedium
+                        ?.copyWith(color: Colors.grey),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -202,13 +223,9 @@ class _UserProfilePageState extends State<UserProfilePage>
             ),
           ),
           title: Text(user.displayName),
-          onTap: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => UserProfilePage(userId: user.id),
-              ),
-            );
-          },
+          onTap: () => Navigator.of(context).push(
+            UserProfilePage.route(user.id),
+          ),
         );
       },
     );

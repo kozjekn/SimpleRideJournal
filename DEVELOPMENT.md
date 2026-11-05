@@ -67,7 +67,13 @@ overridden with an environment variable, using `__` for nesting:
 export MongoDb__ConnectionString="mongodb://localhost:27017"
 export Jwt__Secret="DevSecretKey_AtLeast32Characters_Long!!"
 export GoogleAuth__ClientId="1234567890-xxxxxxxxxxxx.apps.googleusercontent.com"
+export App__PublicBaseUrl="http://localhost:5000"
 ```
+
+`App:PublicBaseUrl` is the origin every share link is built from. It is validated at
+startup: an empty or host-less value stops the API from booting rather than minting
+links like `/ride/{token}`, which look fine to the sender and open nothing for the
+recipient. `appsettings.Development.json` already sets it to `http://localhost:5000`.
 
 `backend-api/.env` is only read by `docker-compose.prod.yml` — `dotnet run` ignores it.
 

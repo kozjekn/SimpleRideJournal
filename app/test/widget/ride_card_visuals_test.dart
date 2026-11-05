@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ride_journal/core/theme/app_theme.dart';
 import 'package:ride_journal/domain/entities/ride_summary.dart';
+import 'package:ride_journal/domain/entities/user_summary.dart';
 import 'package:ride_journal/presentation/widgets/pending_sync_pill.dart';
 import 'package:ride_journal/presentation/widgets/ride_card.dart';
 import 'package:ride_journal/presentation/widgets/route_outline.dart';
@@ -11,6 +12,7 @@ void main() {
     String? routeOutline,
     bool isPendingUpload = false,
     String? uploadError,
+    UserSummary? rider,
   }) =>
       RideSummary(
         id: 'r1',
@@ -25,6 +27,7 @@ void main() {
         routeOutline: routeOutline,
         isPendingUpload: isPendingUpload,
         uploadError: uploadError,
+        rider: rider,
       );
 
   Future<void> pump(WidgetTester tester, RideSummary row) => tester.pumpWidget(
@@ -99,5 +102,36 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('captions a feed row with the rider who rode it', (tester) async {
+    await pump(
+      tester,
+      summary(
+        rider: const UserSummary(id: 'u2', displayName: 'Ada Lovelace'),
+      ),
+    );
+
+    expect(find.text('Ada Lovelace'), findsOneWidget);
+    // The initial, not a photo: profilePictureBase64 is carried but never decoded.
+    expect(find.text('A'), findsOneWidget);
+  });
+
+  testWidgets('leaves your own rides uncaptioned', (tester) async {
+    // The whole point of driving the caption off `rider`: My Rides must not label
+    // every row with the reader's own name.
+    await pump(tester, summary());
+
+    expect(find.byType(CircleAvatar), findsNothing);
+  });
+
+  testWidgets('a rider with no display name still renders', (tester) async {
+    await pump(
+      tester,
+      summary(rider: const UserSummary(id: 'u2', displayName: '')),
+    );
+
+    expect(find.text('Unknown rider'), findsOneWidget);
+    expect(find.text('?'), findsOneWidget);
   });
 }

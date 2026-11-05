@@ -73,16 +73,6 @@ public class RideRepository : IRideRepository
         return FindSummariesAsync(filter, skip, limit);
     }
 
-    public Task<List<RideSummary>> GetPublicSummariesByUserIdAsync(string userId, int skip, int limit)
-    {
-        var filter = Builders<Ride>.Filter.And(
-            Builders<Ride>.Filter.Eq(r => r.UserId, userId),
-            Builders<Ride>.Filter.Eq(r => r.Visibility, RideVisibility.Public),
-            NotDeleted
-        );
-        return FindSummariesAsync(filter, skip, limit);
-    }
-
     public async Task CreateAsync(Ride ride)
     {
         ride.ServerUpdatedAt = DateTime.UtcNow;

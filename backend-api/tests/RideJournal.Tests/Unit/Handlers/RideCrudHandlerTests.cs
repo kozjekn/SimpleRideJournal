@@ -232,15 +232,4 @@ public class RideCrudHandlerTests
         var act = () => handler.Handle(new GetRideByIdQuery("ride-1", "user-1"), CancellationToken.None);
         await act.Should().ThrowAsync<ForbiddenException>();
     }
-
-    [Fact]
-    public async Task GetPublicRide_Should_Throw_When_Not_Public()
-    {
-        var handler = new GetPublicRideQueryHandler(_rideRepo.Object, _mapper);
-        _rideRepo.Setup(r => r.GetByIdAsync("ride-1"))
-            .ReturnsAsync(new Ride { Id = "ride-1", Visibility = RideVisibility.Followers });
-
-        var act = () => handler.Handle(new GetPublicRideQuery("ride-1"), CancellationToken.None);
-        await act.Should().ThrowAsync<ForbiddenException>();
-    }
 }

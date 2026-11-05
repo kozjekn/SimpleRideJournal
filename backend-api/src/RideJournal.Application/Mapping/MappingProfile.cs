@@ -1,6 +1,7 @@
 using AutoMapper;
 using RideJournal.Application.DTOs.Auth;
 using RideJournal.Application.DTOs.Rides;
+using RideJournal.Application.DTOs.Users;
 using RideJournal.Domain.Entities;
 using RideJournal.Domain.ReadModels;
 
@@ -18,8 +19,15 @@ public class MappingProfile : Profile
         // way for a client to write the server-owned evaluation fields.
         CreateMap<Ride, RideDto>();
 
-        // RideSummary -> RideSummaryDto, the list row.
-        CreateMap<RideSummary, RideSummaryDto>();
+        // RideSummary -> RideSummaryDto, the list row. Rider is ignored rather than
+        // mapped: it has no counterpart on the read model on purpose, because the
+        // Mongo projection is reflected off RideSummary's properties and would
+        // silently drop one that no Ride field backs. The feed handler fills it in.
+        CreateMap<RideSummary, RideSummaryDto>()
+            .ForMember(dest => dest.Rider, opt => opt.Ignore());
+
+        // User -> UserSummaryDto, the rider caption on a feed row.
+        CreateMap<User, UserSummaryDto>();
 
         // RoutePoint <-> RoutePointDto
         CreateMap<RoutePoint, RoutePointDto>();

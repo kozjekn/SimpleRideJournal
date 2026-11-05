@@ -39,11 +39,6 @@ abstract class RideRemoteDataSource {
   Future<void> deleteRide(String id);
 
   Future<PagedResult<RideSummaryModel>> getFeed({int skip, int limit});
-  Future<PagedResult<RideSummaryModel>> getPublicRides(
-    String userId, {
-    int skip,
-    int limit,
-  });
 
   Future<ShareLink> createShareLink(String rideId);
   Future<void> revokeShareLink(String rideId);
@@ -146,23 +141,6 @@ class RideRemoteDataSourceImpl implements RideRemoteDataSource {
     try {
       final response = await _apiClient.dio.get(
         '/api/rides/feed',
-        queryParameters: {'skip': skip, 'limit': limit},
-      );
-      return _parsePage(response.data, requestedLimit: limit);
-    } on DioException catch (e) {
-      throw ApiException.fromDioError(e);
-    }
-  }
-
-  @override
-  Future<PagedResult<RideSummaryModel>> getPublicRides(
-    String userId, {
-    int skip = 0,
-    int limit = 20,
-  }) async {
-    try {
-      final response = await _apiClient.dio.get(
-        '/api/rides/user/$userId/public',
         queryParameters: {'skip': skip, 'limit': limit},
       );
       return _parsePage(response.data, requestedLimit: limit);

@@ -41,7 +41,7 @@ The production container is configured entirely through environment variables
 | `Jwt__Issuer` | `RideJournal` | |
 | `Jwt__Audience` | `RideJournalApp` | |
 | `GoogleAuth__ClientId` | `…apps.googleusercontent.com` | Must equal the app's `GOOGLE_CLIENT_ID` |
-| `App__PublicBaseUrl` | `https://ride.kozjek.dev` | Origin baked into share links. Without it they are relative and unusable |
+| `App__PublicBaseUrl` | `https://ride.kozjek.dev` | Origin baked into share links. Validated at startup — a missing or host-less value stops the API booting rather than minting relative, unopenable links |
 | `RideEvaluation__Enabled` | `true` | Set `false` to stop the background stats worker without a redeploy |
 | `RideEvaluation__PollIntervalSeconds` | `30` | Backstop; uploads also wake the worker directly |
 | `RideEvaluation__BatchSize` | `10` | Rides per pass. Each holds a whole track in memory, so raise carefully |

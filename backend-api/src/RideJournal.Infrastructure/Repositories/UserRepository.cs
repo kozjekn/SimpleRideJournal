@@ -20,6 +20,17 @@ public class UserRepository : IUserRepository
         return await _context.Users.Find(u => u.Id == id).FirstOrDefaultAsync();
     }
 
+    public async Task<List<User>> GetByIdsAsync(IEnumerable<string> ids)
+    {
+        var idList = ids.Distinct().ToList();
+        if (idList.Count == 0)
+            return [];
+
+        return await _context.Users
+            .Find(Builders<User>.Filter.In(u => u.Id, idList))
+            .ToListAsync();
+    }
+
     public async Task<User?> GetByEmailAsync(string email)
     {
         return await _context.Users.Find(u => u.Email == email).FirstOrDefaultAsync();

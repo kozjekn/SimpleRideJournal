@@ -83,14 +83,6 @@ public class RidesController : ControllerBase
         return Ok(result);
     }
 
-    [HttpGet("user/{userId}/public")]
-    public async Task<ActionResult<PagedResult<RideSummaryDto>>> GetUserPublicRides(
-        string userId, [FromQuery] int skip = 0, [FromQuery] int limit = Pagination.DefaultLimit)
-    {
-        var result = await _mediator.Send(new GetPublicRidesByUserQuery(userId, skip, limit));
-        return Ok(result);
-    }
-
     /// <remarks>
     /// Idempotent, and does not change the ride's visibility — a link handed to one
     /// person must not also publish the ride to the followers feed.
@@ -121,14 +113,6 @@ public class RidesController : ControllerBase
     public async Task<ActionResult<RideDto>> GetSharedRide(string token)
     {
         var result = await _mediator.Send(new GetSharedRideQuery(token));
-        return Ok(result);
-    }
-
-    [HttpGet("public/{id}")]
-    [AllowAnonymous]
-    public async Task<ActionResult<RideDto>> GetPublicRide(string id)
-    {
-        var result = await _mediator.Send(new GetPublicRideQuery(id));
         return Ok(result);
     }
 }

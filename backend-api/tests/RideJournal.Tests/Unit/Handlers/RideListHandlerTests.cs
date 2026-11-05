@@ -6,6 +6,7 @@ using RideJournal.Application.DTOs.Rides;
 using RideJournal.Application.Features.Rides.Handlers;
 using RideJournal.Application.Features.Rides.Queries;
 using RideJournal.Application.Mapping;
+using RideJournal.Domain.Entities;
 using RideJournal.Domain.Enums;
 using RideJournal.Domain.Interfaces;
 using RideJournal.Domain.ReadModels;
@@ -16,12 +17,18 @@ public class RideListHandlerTests
 {
     private readonly Mock<IRideRepository> _rideRepo = new();
     private readonly Mock<IFollowRepository> _followRepo = new();
+    private readonly Mock<IUserRepository> _userRepo = new();
     private readonly IMapper _mapper;
 
     public RideListHandlerTests()
     {
         _mapper = new MapperConfiguration(cfg => cfg.AddProfile<MappingProfile>()).CreateMapper();
+        _userRepo.Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<string>>()))
+            .ReturnsAsync(new List<User>());
     }
+
+    private GetFeedRidesQueryHandler FeedHandler() =>
+        new(_rideRepo.Object, _followRepo.Object, _userRepo.Object, _mapper);
 
     private static List<RideSummary> Summaries(int count) =>
         Enumerable.Range(0, count)
@@ -139,7 +146,7 @@ public class RideListHandlerTests
     public async Task GetFeed_Should_Return_An_Empty_Page_When_Following_Nobody()
     {
         _followRepo.Setup(f => f.GetFolloweeIdsAsync("user-1")).ReturnsAsync(new List<string>());
-        var handler = new GetFeedRidesQueryHandler(_rideRepo.Object, _followRepo.Object, _mapper);
+        var handler = FeedHandler();
 
         var result = await handler.Handle(new GetFeedRidesQuery("user-1"), CancellationToken.None);
 
@@ -158,7 +165,7 @@ public class RideListHandlerTests
         _rideRepo.Setup(r => r.GetFeedSummariesAsync(
                 It.IsAny<List<string>>(), 0, 11))
             .ReturnsAsync(Summaries(11));
-        var handler = new GetFeedRidesQueryHandler(_rideRepo.Object, _followRepo.Object, _mapper);
+        var handler = FeedHandler();
 
         var result = await handler.Handle(
             new GetFeedRidesQuery("user-1", Skip: 0, Limit: 10), CancellationToken.None);
@@ -168,17 +175,56 @@ public class RideListHandlerTests
     }
 
     [Fact]
-    public async Task GetUserPublicRides_Should_Clamp_And_Page()
+    public async Task GetFeed_Should_Caption_Every_Row_With_Its_Rider()
     {
-        _rideRepo.Setup(r => r.GetPublicSummariesByUserIdAsync(
-                "user-2", 0, Pagination.MaxLimit + 1))
-            .ReturnsAsync(Summaries(Pagination.MaxLimit + 1));
-        var handler = new GetPublicRidesByUserQueryHandler(_rideRepo.Object, _mapper);
+        // A feed of rides with no rider attached is what the old handler returned,
+        // and it left the UI with no way to say whose ride it was looking at.
+        _followRepo.Setup(f => f.GetFolloweeIdsAsync("user-1"))
+            .ReturnsAsync(new List<string> { "user-1" });
+        _rideRepo.Setup(r => r.GetFeedSummariesAsync(It.IsAny<List<string>>(), 0, 21))
+            .ReturnsAsync(Summaries(3));
+        _userRepo.Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<string>>()))
+            .ReturnsAsync(new List<User>
+            {
+                new() { Id = "user-1", DisplayName = "Ada", Email = "ada@example.com" }
+            });
+
+        var result = await FeedHandler().Handle(
+            new GetFeedRidesQuery("user-1"), CancellationToken.None);
+
+        result.Items.Should().OnlyContain(r => r.Rider!.DisplayName == "Ada");
+
+        // One lookup for the page, not one per row.
+        _userRepo.Verify(r => r.GetByIdsAsync(It.IsAny<IEnumerable<string>>()), Times.Once);
+        _userRepo.Verify(r => r.GetByIdAsync(It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetFeed_Should_Leave_The_Rider_Null_When_The_Account_Is_Gone()
+    {
+        // A deleted account leaves its rides behind. The row still has to render.
+        _followRepo.Setup(f => f.GetFolloweeIdsAsync("user-1"))
+            .ReturnsAsync(new List<string> { "user-1" });
+        _rideRepo.Setup(r => r.GetFeedSummariesAsync(It.IsAny<List<string>>(), 0, 21))
+            .ReturnsAsync(Summaries(2));
+
+        var result = await FeedHandler().Handle(
+            new GetFeedRidesQuery("user-1"), CancellationToken.None);
+
+        result.Items.Should().OnlyContain(r => r.Rider == null);
+    }
+
+    [Fact]
+    public async Task GetMyRides_Should_Not_Caption_Rows_With_A_Rider()
+    {
+        // The caption is what separates a feed row from one of your own.
+        _rideRepo.Setup(r => r.GetSummariesByUserIdAsync("user-1", 0, 21))
+            .ReturnsAsync(Summaries(2));
+        var handler = new GetUserRidesQueryHandler(_rideRepo.Object, _mapper);
 
         var result = await handler.Handle(
-            new GetPublicRidesByUserQuery("user-2", Skip: 0, Limit: 500), CancellationToken.None);
+            new GetUserRidesQuery("user-1"), CancellationToken.None);
 
-        result.Items.Should().HaveCount(Pagination.MaxLimit);
-        result.HasMore.Should().BeTrue();
+        result.Items.Should().OnlyContain(r => r.Rider == null);
     }
 }

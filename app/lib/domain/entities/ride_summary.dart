@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:ride_journal/domain/entities/ride.dart';
+import 'package:ride_journal/domain/entities/user_summary.dart';
 
 /// One row of "My Rides".
 ///
@@ -50,6 +51,12 @@ class RideSummary extends Equatable {
   /// with an error affordance instead of a "not synced" badge that never clears.
   final String? uploadError;
 
+  /// Who rode it — sent by the feed only, and null everywhere else.
+  ///
+  /// Its nullness is what decides whether a card is captioned with a rider, so
+  /// "My Rides" cannot accidentally label every row with the reader's own name.
+  final UserSummary? rider;
+
   const RideSummary({
     required this.id,
     required this.name,
@@ -69,6 +76,7 @@ class RideSummary extends Equatable {
     this.serverUpdatedAt,
     this.isPendingUpload = false,
     this.uploadError,
+    this.rider,
   });
 
   bool get isEvaluated => evaluatedAt != null;
@@ -109,6 +117,7 @@ class RideSummary extends Equatable {
       serverUpdatedAt: ride.serverUpdatedAt,
       isPendingUpload: isPendingUpload,
       uploadError: uploadError,
+      // A ride recorded on this device has no rider caption: it is yours.
     );
   }
 
@@ -133,6 +142,7 @@ class RideSummary extends Equatable {
     Object? serverUpdatedAt = _unset,
     bool? isPendingUpload,
     Object? uploadError = _unset,
+    Object? rider = _unset,
   }) {
     return RideSummary(
       id: id ?? this.id,
@@ -161,6 +171,7 @@ class RideSummary extends Equatable {
       isPendingUpload: isPendingUpload ?? this.isPendingUpload,
       uploadError:
           uploadError == _unset ? this.uploadError : uploadError as String?,
+      rider: rider == _unset ? this.rider : rider as UserSummary?,
     );
   }
 
@@ -184,5 +195,6 @@ class RideSummary extends Equatable {
     serverUpdatedAt,
     isPendingUpload,
     uploadError,
+    rider,
   ];
 }

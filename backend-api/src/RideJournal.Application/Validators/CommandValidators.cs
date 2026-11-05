@@ -1,10 +1,8 @@
 using FluentValidation;
 using RideJournal.Application.Features.Auth.Commands;
 using RideJournal.Application.Features.Rides.Commands;
-using RideJournal.Application.Features.Users.Commands;
 using RideJournal.Application.Validators.Auth;
 using RideJournal.Application.Validators.Rides;
-using RideJournal.Application.Validators.Users;
 
 namespace RideJournal.Application.Validators;
 
@@ -47,13 +45,5 @@ public class RegisterCommandValidator : AbstractValidator<RegisterCommand>
     public RegisterCommandValidator()
     {
         RuleFor(x => x.Request).NotNull().SetValidator(new RegisterRequestValidator());
-    }
-}
-
-public class UpdateProfileCommandValidator : AbstractValidator<UpdateProfileCommand>
-{
-    public UpdateProfileCommandValidator()
-    {
-        RuleFor(x => x.Request).NotNull().SetValidator(new UpdateProfileRequestValidator());
     }
 }

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:ride_journal/core/utils/format_utils.dart';
 import 'package:ride_journal/core/utils/route_outline_path.dart';
 import 'package:ride_journal/domain/entities/ride_summary.dart';
+import 'package:ride_journal/domain/entities/user_summary.dart';
+import 'package:ride_journal/presentation/pages/user_profile_page.dart';
 import 'package:ride_journal/presentation/widgets/pending_sync_pill.dart';
 import 'package:ride_journal/presentation/widgets/route_outline.dart';
 
@@ -91,6 +93,13 @@ class RideCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // Feed rows carry a rider; your own rides do not, so the
+                      // caption is driven by the data rather than by a flag the
+                      // two call sites would have to keep straight.
+                      if (ride.rider != null) ...[
+                        _RiderCaption(rider: ride.rider!),
+                        const SizedBox(height: 8),
+                      ],
                       Text(
                         ride.name,
                         style: theme.textTheme.titleLarge,
@@ -195,6 +204,58 @@ class _StatChip extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Who rode it, above the ride's own name on a feed row.
+///
+/// Its own tap target rather than the whole card's: opening the rider and opening
+/// the ride are different intentions, and the card's `onTap` belongs to the ride.
+class _RiderCaption extends StatelessWidget {
+  final UserSummary rider;
+
+  const _RiderCaption({required this.rider});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final initial = rider.displayName.isNotEmpty
+        ? rider.displayName[0].toUpperCase()
+        : '?';
+
+    return InkWell(
+      onTap: () => Navigator.of(context).push(
+        UserProfilePage.route(rider.id),
+      ),
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          children: [
+            CircleAvatar(
+              radius: 12,
+              backgroundColor: theme.colorScheme.primaryContainer,
+              child: Text(
+                initial,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onPrimaryContainer,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                rider.displayName.isNotEmpty ? rider.displayName : 'Unknown rider',
+                style: theme.textTheme.labelLarge,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
