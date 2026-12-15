@@ -22,6 +22,9 @@ services:
       - Jwt__Issuer=RideJournal
       - Jwt__Audience=RideJournalApp
       - GoogleAuth__ClientId=${GOOGLE_CLIENT_ID}
+      # Origin baked into share links. Without it they come out relative and a
+      # recipient cannot open them.
+      - App__PublicBaseUrl=${PUBLIC_BASE_URL}
     depends_on:
       - mongodb
     restart: unless-stopped

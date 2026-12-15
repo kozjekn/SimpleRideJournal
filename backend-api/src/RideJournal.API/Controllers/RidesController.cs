@@ -1,4 +1,5 @@
 using RideJournal.API.Extensions;
+using RideJournal.Application.Common;
 using RideJournal.Application.DTOs.Rides;
 using RideJournal.Application.Features.Rides.Commands;
 using RideJournal.Application.Features.Rides.Queries;
@@ -20,11 +21,17 @@ public class RidesController : ControllerBase
         _mediator = mediator;
     }
 
+    /// <remarks>
+    /// Points-free and paged. This used to return every ride the caller owned with
+    /// every route point inline, which for a few hundred rides is hundreds of
+    /// megabytes in one response.
+    /// </remarks>
     [HttpGet]
-    public async Task<ActionResult<List<RideDto>>> GetMyRides()
+    public async Task<ActionResult<PagedResult<RideSummaryDto>>> GetMyRides(
+        [FromQuery] int skip = 0, [FromQuery] int limit = Pagination.DefaultLimit)
     {
         var userId = User.GetUserId();
-        var result = await _mediator.Send(new GetUserRidesQuery(userId));
+        var result = await _mediator.Send(new GetUserRidesQuery(userId, skip, limit));
         return Ok(result);
     }
 
@@ -67,35 +74,45 @@ public class RidesController : ControllerBase
         return NoContent();
     }
 
-    [HttpPost("sync")]
-    public async Task<ActionResult<SyncRidesResponse>> SyncRides([FromBody] SyncRidesRequest request)
-    {
-        var userId = User.GetUserId();
-        var result = await _mediator.Send(new SyncRidesCommand(request, userId));
-        return Ok(result);
-    }
-
     [HttpGet("feed")]
-    public async Task<ActionResult<List<RideDto>>> GetFeed([FromQuery] int skip = 0, [FromQuery] int limit = 20)
+    public async Task<ActionResult<PagedResult<RideSummaryDto>>> GetFeed(
+        [FromQuery] int skip = 0, [FromQuery] int limit = Pagination.DefaultLimit)
     {
         var userId = User.GetUserId();
         var result = await _mediator.Send(new GetFeedRidesQuery(userId, skip, limit));
         return Ok(result);
     }
 
-    [HttpGet("user/{userId}/public")]
-    public async Task<ActionResult<List<RideDto>>> GetUserPublicRides(
-        string userId, [FromQuery] int skip = 0, [FromQuery] int limit = 20)
+    /// <remarks>
+    /// Idempotent, and does not change the ride's visibility — a link handed to one
+    /// person must not also publish the ride to the followers feed.
+    /// </remarks>
+    [HttpPost("{id}/share")]
+    public async Task<ActionResult<ShareLinkDto>> CreateShareLink(string id)
     {
-        var result = await _mediator.Send(new GetPublicRidesByUserQuery(userId, skip, limit));
+        var userId = User.GetUserId();
+        var result = await _mediator.Send(new CreateShareLinkCommand(id, userId));
         return Ok(result);
     }
 
-    [HttpGet("public/{id}")]
-    [AllowAnonymous]
-    public async Task<ActionResult<RideDto>> GetPublicRide(string id)
+    [HttpDelete("{id}/share")]
+    public async Task<ActionResult> RevokeShareLink(string id)
     {
-        var result = await _mediator.Send(new GetPublicRideQuery(id));
+        var userId = User.GetUserId();
+        await _mediator.Send(new RevokeShareLinkCommand(id, userId));
+        return NoContent();
+    }
+
+    /// <remarks>
+    /// Anonymous by design: holding the token is the authorisation, which is what
+    /// lets a rider send a private ride to someone with no account. An unknown or
+    /// revoked token answers 404, so it cannot be told apart from a wrong one.
+    /// </remarks>
+    [HttpGet("shared/{token}")]
+    [AllowAnonymous]
+    public async Task<ActionResult<RideDto>> GetSharedRide(string token)
+    {
+        var result = await _mediator.Send(new GetSharedRideQuery(token));
         return Ok(result);
     }
 }

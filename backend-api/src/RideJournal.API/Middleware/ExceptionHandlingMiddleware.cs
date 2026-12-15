@@ -46,6 +46,12 @@ public class ExceptionHandlingMiddleware
             ConflictException => (
                 HttpStatusCode.Conflict,
                 new ErrorResponse(exception.Message)),
+            // The caller hung up. Not a server fault, and logging it as one buries
+            // real 500s — which matters more now that a ride detail response can
+            // be large enough for an impatient client to abandon mid-read.
+            OperationCanceledException when context.RequestAborted.IsCancellationRequested => (
+                (HttpStatusCode)499,
+                new ErrorResponse("Request aborted by the client.")),
             _ => (
                 HttpStatusCode.InternalServerError,
                 new ErrorResponse("An unexpected error occurred."))

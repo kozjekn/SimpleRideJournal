@@ -4,7 +4,18 @@ class AppTheme {
   AppTheme._();
 
   static const Color _primary = Color(0xFF009698);
-  static const Color _accentRed = Color(0xFF00D2D5);
+
+  /// The brand accent. Named for what it is: the previous name said red, which
+  /// is how a cyan ended up doubling as the error colour.
+  static const Color _accentCyan = Color(0xFF00D2D5);
+
+  /// Material 3's dark-theme error red.
+  ///
+  /// `error` used to be the brand accent, so swipe-to-delete, the delete confirm
+  /// button, the sync-failure banner and Stop Ride all rendered in the same cyan
+  /// as everything else — nothing destructive looked destructive.
+  static const Color _error = Color(0xFFCF6679);
+
   static const Color _darkBackground = Color(0xFF121212);
   static const Color _darkSurface = Color(0xFF1E1E1E);
   static const Color _darkCard = Color(0xFF2A2A2A);
@@ -15,12 +26,12 @@ class AppTheme {
       brightness: Brightness.dark,
       colorScheme: const ColorScheme.dark(
         primary: _primary,
-        secondary: _accentRed,
+        secondary: _accentCyan,
         surface: _darkSurface,
         onPrimary: Colors.white,
         onSecondary: Colors.white,
         onSurface: Colors.white,
-        error: _accentRed,
+        error: _error,
       ),
       scaffoldBackgroundColor: _darkBackground,
       appBarTheme: const AppBarTheme(

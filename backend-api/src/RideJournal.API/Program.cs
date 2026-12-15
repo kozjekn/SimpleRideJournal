@@ -86,6 +86,13 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 
+// Share links are minted in path form, /ride/{token}, but the Flutter web app
+// routes on the URL fragment. Redirecting here means the link the user actually
+// sent keeps working if the app later adopts path URLs — at which point this
+// redirect is simply deleted, rather than every link already sent going dead.
+app.MapGet("/ride/{token}", (string token) =>
+    Results.Redirect($"/#/ride/{Uri.EscapeDataString(token)}", permanent: false));
+
 // SPA fallback: serve index.html for client-side routes, but let /api/* 404 normally.
 app.MapFallback(context =>
 {

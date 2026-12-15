@@ -14,6 +14,10 @@ creates it from `app/.env.example`, which means a fresh checkout starts with the
 ```bash
 API_BASE_URL=https://ride.kozjek.dev
 GOOGLE_CLIENT_ID=1234567890-xxxxxxxxxxxx.apps.googleusercontent.com
+
+# Origin share links point at. Leave empty to reuse API_BASE_URL — the combined
+# image serves the web bundle and the API from one origin.
+WEB_BASE_URL=
 ```
 
 These values are baked into the binary at build time via `--dart-define-from-file`;
@@ -37,6 +41,78 @@ The production container is configured entirely through environment variables
 | `Jwt__Issuer` | `RideJournal` | |
 | `Jwt__Audience` | `RideJournalApp` | |
 | `GoogleAuth__ClientId` | `…apps.googleusercontent.com` | Must equal the app's `GOOGLE_CLIENT_ID` |
+| `App__PublicBaseUrl` | `https://ride.kozjek.dev` | Origin baked into share links. Validated at startup — a missing or host-less value stops the API booting rather than minting relative, unopenable links |
+| `RideEvaluation__Enabled` | `true` | Set `false` to stop the background stats worker without a redeploy |
+| `RideEvaluation__PollIntervalSeconds` | `30` | Backstop; uploads also wake the worker directly |
+| `RideEvaluation__BatchSize` | `10` | Rides per pass. Each holds a whole track in memory, so raise carefully |
+
+### Reverse proxy
+
+Rides upload one per request now that the batched sync is gone, and one ride is
+not small: a 3 h recording at 1 Hz is ~1.6 MB and an all-day tour several times
+that. The client allows **120 s** for such an upload
+(`RideRemoteDataSourceImpl._largeBodyTimeout`), so the proxy has to allow at
+least as much — for both the body size and the time taken to read it.
+
+Kestrel's own body limit is already 64 MB (`appsettings.json`), so it is the
+proxy in front that decides.
+
+#### Traefik — raise `readTimeout`
+
+**Body size: nothing to do.** Traefik applies no request body limit unless a
+[`buffering`](https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/buffering/)
+middleware is attached, and even then `maxRequestBodyBytes` defaults to `0`
+(unlimited). Do not add one to impose a limit: buffering reads the whole body
+before forwarding it, spilling to disk past `memRequestBodyBytes` (1 MB), so
+every ride upload would be written to disk twice for no benefit.
+
+**Timeout: this one will bite.** Since v2.11.2 the entryPoint `readTimeout`
+defaults to **60 s**, and it bounds "the maximum duration for reading the entire
+request, **including the body**". A 1.6 MB ride on a weak mobile connection
+takes longer than that, and Traefik cuts it — the app sees a 502, treats it as
+transient and retries, so the ride is never reported as failed. It simply stays
+"Not synced" and retries forever until the rider happens to be on a fast
+connection. Raise it past the client's own timeout:
+
+```yaml
+# Static configuration (traefik.yml) — this is an entryPoint setting, so it
+# cannot be set with a Docker label on the API service.
+entryPoints:
+  websecure:            # whatever your HTTPS entryPoint is called
+    address: ":443"
+    transport:
+      respondingTimeouts:
+        readTimeout: 180s
+```
+
+Equivalently as a CLI flag on the Traefik container:
+
+```
+--entryPoints.websecure.transport.respondingTimeouts.readTimeout=180s
+```
+
+or as an environment variable:
+
+```
+TRAEFIK_ENTRYPOINTS_WEBSECURE_TRANSPORT_RESPONDINGTIMEOUTS_READTIMEOUT=180s
+```
+
+`writeTimeout` (0s) and `idleTimeout` (180s) need no change.
+
+> If anything else terminates TLS in front of Traefik, check it too. Cloudflare's
+> free tier cuts a request at 100 s with a 524, which produces the same symptom.
+
+#### nginx — raise `client_max_body_size`
+
+If nginx is used instead, its `client_max_body_size` defaults to **1 MB** and
+rejects every long ride with a 413. Unlike the timeout case the app treats a 413
+as permanent: it quarantines the ride and shows it as failed rather than
+retrying, so the symptom is visible but the ride still never uploads.
+
+```nginx
+client_max_body_size 32m;
+client_body_timeout 180s;
+```
 
 [backend-api/docker-compose.prod.yml](backend-api/docker-compose.prod.yml) supplies
 `Jwt__Secret` and `GoogleAuth__ClientId` from `${JWT_SECRET}` and

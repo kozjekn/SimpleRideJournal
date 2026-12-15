@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:ride_journal/core/config/env_config.dart';
+import 'package:ride_journal/core/routing/app_router.dart';
 import 'package:ride_journal/core/theme/app_theme.dart';
 import 'package:ride_journal/di/injection.dart';
 import 'package:ride_journal/presentation/pages/auth/login_page.dart';
@@ -48,7 +49,10 @@ class RideJournalApp extends StatelessWidget {
         title: 'Ride Journal',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.darkTheme,
-        home: const AuthGate(),
+        // No `home:`, so '/' goes through onGenerateRoute and there is exactly
+        // one place mapping a URL to a page.
+        onGenerateRoute: AppRouter.onGenerateRoute,
+        onGenerateInitialRoutes: AppRouter.onGenerateInitialRoutes,
       ),
     );
   }

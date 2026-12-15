@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:ride_journal/data/datasources/remote/ride_remote_data_source.dart';
-import 'package:ride_journal/domain/entities/ride.dart';
+import 'package:ride_journal/domain/entities/ride_summary.dart';
 
 class FeedProvider extends ChangeNotifier {
   static const int _pageSize = 20;
@@ -9,7 +9,7 @@ class FeedProvider extends ChangeNotifier {
 
   FeedProvider(this._rideRemoteDataSource);
 
-  List<Ride> _rides = [];
+  List<RideSummary> _rides = [];
   bool _isLoading = false;
   String? _error;
 
@@ -19,7 +19,7 @@ class FeedProvider extends ChangeNotifier {
   int _skip = 0;
   bool _hasMore = true;
 
-  List<Ride> get rides => _rides;
+  List<RideSummary> get rides => _rides;
   bool get isLoading => _isLoading;
   String? get error => _error;
   bool get hasMore => _hasMore;
@@ -42,7 +42,7 @@ class FeedProvider extends ChangeNotifier {
         limit: _pageSize,
       );
 
-      final entities = newRides.map((m) => m.toEntity()).toList();
+      final entities = newRides.items.map((m) => m.toEntity()).toList();
 
       if (refresh) {
         _rides = entities;
@@ -54,8 +54,11 @@ class FeedProvider extends ChangeNotifier {
         _rides.addAll(entities.where((r) => seen.add(r.id)));
       }
 
-      _hasMore = newRides.length == _pageSize;
-      _skip += newRides.length;
+      // The server's own answer now, rather than inferring it from a full
+      // page — a final page that happens to be exactly _pageSize long used to
+      // leave the spinner up forever.
+      _hasMore = newRides.hasMore;
+      _skip += newRides.items.length;
     } catch (e) {
       _error = e.toString();
     }

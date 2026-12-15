@@ -113,18 +113,12 @@ class _UserSearchPageState extends State<UserSearchPage> {
                                 ),
                               ),
                               title: Text(user.displayName),
-                              subtitle: Text(user.email),
                               trailing: user.isFollowing
                                   ? const Chip(label: Text('Following'))
                                   : null,
-                              onTap: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        UserProfilePage(userId: user.id),
-                                  ),
-                                );
-                              },
+                              onTap: () => Navigator.of(context).push(
+                                UserProfilePage.route(user.id),
+                              ),
                             );
                           },
                         ),

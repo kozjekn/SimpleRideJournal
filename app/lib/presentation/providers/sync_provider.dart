@@ -55,11 +55,19 @@ class SyncProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// triggers stay quiet instead of reporting a "not signed in" error.
   String? _boundUserId;
 
-  /// Bumped whenever a completed run changed what is in local storage. UI that
-  /// reads Hive watches this instead of pairing every sync call with its own
-  /// manual reload.
+  /// Bumped when a completed push changed something on the server. The ride
+  /// list responds by refetching its first page and merging.
   int _dataVersion = 0;
   int get dataVersion => _dataVersion;
+
+  /// Bumped when the bound account changed — sign-in, sign-out or a switch.
+  ///
+  /// Separate from [dataVersion] because the two call for opposite responses:
+  /// an upload means "merge what changed", an account change means "everything
+  /// on screen belongs to someone else, start over". One counter conflated them,
+  /// which is why signing in used to bump the data counter unconditionally.
+  int _accountVersion = 0;
+  int get accountVersion => _accountVersion;
 
   SyncState _state = SyncState.idle;
   int _pendingCount = 0;
@@ -78,17 +86,18 @@ class SyncProvider extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> onSignedIn(String userId) async {
     _boundUserId = userId;
     await _rideRepository.bindToUser(userId);
-    // Unconditional: bindToUser may have just wiped another account's rides, and
-    // if the sync below then pulls nothing the counter would never move and the
-    // previous account's rides would stay on screen.
-    _dataVersion++;
+    // bindToUser may have just wiped another account's data, so the list has to
+    // start over rather than merge.
+    _accountVersion++;
     await refreshPendingCount();
     await sync(force: true);
   }
 
   Future<void> onSignedOut() async {
     _boundUserId = null;
-    await _rideRepository.clearLocalData();
+    // Wipes the outbox too, so any ride that never uploaded is gone with it.
+    await _rideRepository.clearAll();
+    _accountVersion++;
     _pendingCount = 0;
     _lastSyncAt = null;
     _lastError = null;
@@ -97,12 +106,16 @@ class SyncProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// The session died on its own (refresh token expired or revoked). Unlike a
-  /// deliberate sign-out, local rides are KEPT: some were never uploaded, and the
-  /// same account almost always signs back in on this device. The owner marker is
-  /// left alone too, so a re-login keeps them and a different account still trips
-  /// the wipe inside bindToUser.
+  /// deliberate sign-out, the outbox is KEPT: those rides exist nowhere else, and
+  /// the same account almost always signs back in on this device. The owner
+  /// marker is left alone too, so a re-login keeps them and a different account
+  /// still trips the wipe inside bindToUser.
+  ///
+  /// The caches go, though — they are server data this session can no longer
+  /// prove it is entitled to.
   Future<void> onSessionExpired() async {
     _boundUserId = null;
+    await _rideRepository.clearCaches();
     _state = SyncState.idle;
     _lastError = null;
     notifyListeners();
@@ -133,12 +146,14 @@ class SyncProvider extends ChangeNotifier with WidgetsBindingObserver {
     _lastError = null;
     notifyListeners();
 
-    final outcome = await _rideRepository.syncRides();
+    final outcome = await _rideRepository.pushOutbox();
     _lastAttemptCompletedAt = _now();
 
     if (outcome.succeeded) {
       _state = SyncState.success;
-      _lastSyncAt = outcome.syncedAt ?? _now();
+      // The device's own clock: nothing is pulled any more, so there is no
+      // server timestamp to prefer.
+      _lastSyncAt = _now();
       if (outcome.didAnything) _dataVersion++;
     } else {
       _state = SyncState.error;

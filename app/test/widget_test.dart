@@ -7,7 +7,12 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:ride_journal/core/theme/app_theme.dart';
-import 'package:ride_journal/domain/entities/ride.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:ride_journal/core/error/exceptions.dart';
+import 'package:ride_journal/core/services/location_service.dart';
+import 'package:ride_journal/di/injection.dart';
+import 'package:ride_journal/presentation/pages/record_ride_page.dart';
+import 'package:ride_journal/domain/entities/ride_summary.dart';
 import 'package:ride_journal/domain/entities/route_point.dart';
 import 'package:ride_journal/domain/entities/sync_outcome.dart';
 import 'package:ride_journal/domain/usecases/save_ride.dart';
@@ -123,7 +128,7 @@ class _FakeHttpHeaders implements HttpHeaders {
   dynamic noSuchMethod(Invocation invocation) => null;
 }
 
-Ride _sampleRide() => Ride(
+RideSummary _sampleRide() => RideSummary(
       id: 'ride-1',
       name: 'Morning Ride',
       distanceMeters: 15230,
@@ -132,10 +137,30 @@ Ride _sampleRide() => Ride(
       maxSpeedKmh: 82.0,
       elevationGainMeters: 120,
       startTime: DateTime(2026, 3, 15, 8, 30),
-      endTime: DateTime(2026, 3, 15, 9, 45),
-      routePoints: const [],
       updatedAt: DateTime(2026, 3, 15, 9, 45),
-      syncedAt: DateTime(2026, 3, 15, 9, 46),
+      serverUpdatedAt: DateTime(2026, 3, 15, 9, 46),
+    );
+
+/// A list row, with the fields a test cares about overridable.
+RideSummary _summary({
+  required String id,
+  required String name,
+  DateTime? startTime,
+  bool isPendingUpload = false,
+  String? uploadError,
+}) =>
+    RideSummary(
+      id: id,
+      name: name,
+      distanceMeters: 1000,
+      duration: const Duration(minutes: 10),
+      avgSpeedKmh: 6,
+      maxSpeedKmh: 12,
+      elevationGainMeters: 0,
+      startTime: startTime ?? DateTime(2026, 8, 3, 9),
+      updatedAt: startTime ?? DateTime(2026, 8, 3, 10),
+      isPendingUpload: isPendingUpload,
+      uploadError: uploadError,
     );
 
 void main() {
@@ -143,7 +168,7 @@ void main() {
     testWidgets('displays ride name, distance, duration, speed', (
       WidgetTester tester,
     ) async {
-      final ride = Ride(
+      final ride = RideSummary(
         id: '1',
         name: 'Morning Ride',
         distanceMeters: 15230,
@@ -152,8 +177,6 @@ void main() {
         maxSpeedKmh: 82.0,
         elevationGainMeters: 120,
         startTime: DateTime(2025, 3, 15, 8, 30),
-        endTime: DateTime(2025, 3, 15, 9, 45),
-        routePoints: const [],
         updatedAt: DateTime(2025, 3, 15, 9, 45),
       );
 
@@ -170,7 +193,9 @@ void main() {
 
       expect(find.text('Morning Ride'), findsOneWidget);
       expect(find.text('15.23 km'), findsOneWidget);
-      expect(find.text('1h 15m 0s'), findsOneWidget);
+      // Compact on a card: the seconds in the long form are unreadable at a
+      // glance and push the three chips into each other.
+      expect(find.text('1h 15m'), findsOneWidget);
       expect(find.text('45.2 km/h'), findsOneWidget);
 
       await tester.tap(find.byType(InkWell));
@@ -298,6 +323,62 @@ void main() {
       expect(find.text('No route data available'), findsOneWidget);
       expect(find.byIcon(Icons.fullscreen), findsNothing);
     });
+
+    // The close button's position is purely geometric: no unit test can see it,
+    // and the previous layout passed every other assertion here while sitting
+    // visibly — and variably — inside the right edge.
+    //
+    // The cause was two flex-1 children in one Row. The title's Flexible is
+    // loose, so it left part of its half unclaimed, and the Row's default
+    // start alignment placed that slack to the RIGHT of the button. The longer
+    // the title, the less slack, so the bug was worst with a short one.
+    for (final testCase in const [
+      ('a long title', 'A Very Long Morning Ride Through The Hills'),
+      ('a short title', 'Trip'),
+      ('no title', null),
+    ]) {
+      testWidgets('the close button stays at the right edge with '
+          '${testCase.$1}', (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: FullscreenMapPage(
+              routePoints: [
+                RoutePoint(
+                  latitude: 46.05,
+                  longitude: 14.50,
+                  altitude: 290,
+                  speed: 10,
+                  timestamp: DateTime(2026, 8, 3, 9),
+                ),
+                RoutePoint(
+                  latitude: 46.06,
+                  longitude: 14.51,
+                  altitude: 300,
+                  speed: 12,
+                  timestamp: DateTime(2026, 8, 3, 9, 1),
+                ),
+              ],
+              title: testCase.$2,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final closeButton = find.ancestor(
+          of: find.byIcon(Icons.close),
+          matching: find.byType(FloatingActionButton),
+        );
+        final screenWidth =
+            tester.view.physicalSize.width / tester.view.devicePixelRatio;
+
+        expect(
+          tester.getTopRight(closeButton).dx,
+          closeTo(screenWidth - 8, 2),
+          reason: 'it should sit 8pt from the edge regardless of the title',
+        );
+      });
+    }
   });
 
   group('RideListPage Widget', () {
@@ -333,11 +414,11 @@ void main() {
       );
     }
 
-    testWidgets('a sign-in sync reaches the list without a pull-to-refresh',
+    testWidgets('a sign-in reaches the list without a pull-to-refresh',
         (tester) async {
-      // The reported bug: signing in on a fresh device synced the server's rides
-      // into Hive, but nothing re-read Hive afterwards, so the list stayed empty
-      // until the user pulled to refresh.
+      // The reported bug: signing in on a fresh device fetched the account's
+      // rides, but nothing told the list, so it stayed empty until the user
+      // pulled to refresh.
       final listProvider = MockRideListProvider();
       final repo = MockRideRepository();
       final sync = SyncProvider(repo, observeLifecycle: false);
@@ -347,24 +428,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('No rides yet'), findsOneWidget);
 
-      // What the sign-in sync pulls down lands in local storage...
-      repo.nextSyncOutcome =
-          SyncOutcome(pulled: 1, syncedAt: DateTime(2026, 8, 26));
-      listProvider.stagedLocalRides = [
-        Ride(
-          id: 'pulled-1',
-          name: 'Server Ride',
-          distanceMeters: 1000,
-          duration: const Duration(minutes: 10),
-          avgSpeedKmh: 6,
-          maxSpeedKmh: 12,
-          elevationGainMeters: 0,
-          startTime: DateTime(2026, 8, 3, 9),
-          endTime: DateTime(2026, 8, 3, 9, 10),
-          routePoints: const [],
-          updatedAt: DateTime(2026, 8, 3, 10),
-          syncedAt: DateTime(2026, 8, 3, 10),
-        ),
+      // What the account's first fetch returns.
+      repo.nextSyncOutcome = const SyncOutcome(pushed: 1);
+      listProvider.stagedRides = [
+        _summary(id: 'pulled-1', name: 'Server Ride'),
       ];
 
       await sync.onSignedIn('user-1');
@@ -396,19 +463,10 @@ void main() {
         (tester) async {
       final listProvider = MockRideListProvider()
         ..setRides([
-          Ride(
+          _summary(
             id: 'pending-1',
             name: 'Unsynced Ride',
-            distanceMeters: 1000,
-            duration: const Duration(minutes: 10),
-            avgSpeedKmh: 6,
-            maxSpeedKmh: 12,
-            elevationGainMeters: 0,
-            startTime: DateTime(2026, 8, 3, 9),
-            endTime: DateTime(2026, 8, 3, 9, 10),
-            routePoints: const [],
-            updatedAt: DateTime(2026, 8, 3, 9, 10),
-            // syncedAt null -> pending
+            isPendingUpload: true,
           ),
         ]);
 
@@ -456,31 +514,169 @@ void main() {
       expect(find.text('Morning Ride'), findsNothing);
     });
 
-    testWidgets('shows no pending banner once rides are synced', (tester) async {
-      final syncedAt = DateTime(2026, 8, 3, 9, 11);
+    testWidgets('shows no pending banner once rides are uploaded', (tester) async {
       final listProvider = MockRideListProvider()
-        ..setRides([
-          Ride(
-            id: 'synced-1',
-            name: 'Synced Ride',
-            distanceMeters: 1000,
-            duration: const Duration(minutes: 10),
-            avgSpeedKmh: 6,
-            maxSpeedKmh: 12,
-            elevationGainMeters: 0,
-            startTime: DateTime(2026, 8, 3, 9),
-            endTime: DateTime(2026, 8, 3, 9, 10),
-            routePoints: const [],
-            updatedAt: DateTime(2026, 8, 3, 9, 10),
-            syncedAt: syncedAt,
-          ),
-        ]);
+        ..setRides([_summary(id: 'synced-1', name: 'Synced Ride')]);
 
       await tester.pumpWidget(wrap(listProvider));
       await tester.pumpAndSettle();
 
       expect(find.textContaining('not uploaded yet'), findsNothing);
       expect(find.byIcon(Icons.cloud_off), findsNothing);
+    });
+  });
+
+  group('RecordRidePage location gate', () {
+    late MockLocationService location;
+
+    setUp(() {
+      // The page resolves LocationService through get_it, so the locator has to
+      // hand it the mock rather than the real geolocator-backed impl.
+      location = MockLocationService();
+      if (sl.isRegistered<LocationService>()) {
+        sl.unregister<LocationService>();
+      }
+      sl.registerSingleton<LocationService>(location);
+      addTearDown(() => sl.unregister<LocationService>());
+
+      final original = HttpOverrides.current;
+      HttpOverrides.global = _TransparentTileHttpOverrides();
+      addTearDown(() => HttpOverrides.global = original);
+    });
+
+    Widget wrap() {
+      return MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: ChangeNotifierProvider<RecordRideProvider>(
+          create: (_) => RecordRideProvider(
+            saveRide: SaveRide(MockRideRepository()),
+            locationService: location,
+            screenWakeService: MockScreenWakeService(),
+            activeRideStore: MockActiveRideLocalDataSource(),
+            observeLifecycle: false,
+          ),
+          child: const RecordRidePage(),
+        ),
+      );
+    }
+
+    testWidgets('holds the map and Start Ride back until a fix arrives',
+        (tester) async {
+      final fix = Completer<Position>();
+      location.positionOverride = fix.future;
+
+      await tester.pumpWidget(wrap());
+      await tester.pump();
+
+      // The whole point of the change: no map to mislead the rider, and no
+      // button to start recording from an unknown position.
+      expect(find.text('Getting your location…'), findsOneWidget);
+      expect(find.byType(FlutterMap), findsNothing);
+      expect(find.text('Start Ride'), findsNothing);
+
+      fix.complete(testPosition(latitude: 46.05, longitude: 14.50));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Getting your location…'), findsNothing);
+      expect(find.byType(FlutterMap), findsOneWidget);
+      expect(find.text('Start Ride'), findsOneWidget);
+    });
+
+    testWidgets('opens the map on the rider, not the fallback', (tester) async {
+      location.currentPosition = testPosition(latitude: 51.5074, longitude: -0.1278); // London
+
+      await tester.pumpWidget(wrap());
+      await tester.pumpAndSettle();
+
+      final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
+      expect(map.options.initialCenter.latitude, closeTo(51.5074, 0.0001));
+      expect(map.options.initialCenter.longitude, closeTo(-0.1278, 0.0001));
+    });
+
+    testWidgets('a permission denial offers a way to grant it, not a map',
+        (tester) async {
+      location = MockLocationService(
+        throwOnPermissions: const LocationException(
+          'Location access is required to record a ride.',
+          reason: LocationFailure.permissionDenied,
+        ),
+      );
+      sl.unregister<LocationService>();
+      sl.registerSingleton<LocationService>(location);
+
+      await tester.pumpWidget(wrap());
+      await tester.pumpAndSettle();
+
+      expect(find.text('Having trouble getting your location'), findsOneWidget);
+      expect(find.text('Allow location access'), findsOneWidget);
+      expect(find.byType(FlutterMap), findsNothing);
+      expect(find.text('Start Ride'), findsNothing);
+
+      // Tapping re-prompts rather than sending the rider to system settings —
+      // the permission is denied, not permanently denied.
+      final before = location.permissionCallCount;
+      await tester.tap(find.text('Allow location access'));
+      await tester.pumpAndSettle();
+      expect(location.permissionCallCount, greaterThan(before));
+      expect(location.openedSettingsFor, isEmpty);
+    });
+
+    testWidgets('a permanent denial sends the rider to system settings',
+        (tester) async {
+      location = MockLocationService(
+        throwOnPermissions: const LocationException(
+          'Location access is permanently denied.',
+          reason: LocationFailure.permissionDeniedForever,
+        ),
+      );
+      sl.unregister<LocationService>();
+      sl.registerSingleton<LocationService>(location);
+
+      await tester.pumpWidget(wrap());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open settings'));
+      await tester.pumpAndSettle();
+
+      expect(location.openedSettingsFor,
+          contains(LocationFailure.permissionDeniedForever));
+    });
+
+    testWidgets('a ride already recording is never gated', (tester) async {
+      // Resuming a recovered ride pushes this page mid-recording; blocking on a
+      // fresh fix there would stall an active ride.
+      location.currentPosition = testPosition(latitude: 46.05, longitude: 14.50);
+      final provider = RecordRideProvider(
+        saveRide: SaveRide(MockRideRepository()),
+        locationService: location,
+        screenWakeService: MockScreenWakeService(),
+        activeRideStore: MockActiveRideLocalDataSource(),
+        observeLifecycle: false,
+      );
+      await provider.startRecording();
+      addTearDown(provider.dispose);
+
+      // Nothing can resolve from here on, so a gate would hang forever.
+      location.positionOverride = Completer<Position>().future;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: ChangeNotifierProvider<RecordRideProvider>.value(
+            value: provider,
+            child: const RecordRidePage(),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(FlutterMap), findsOneWidget);
+      expect(find.text('Stop Ride'), findsOneWidget);
+
+      // The provider's 1s tick runs until the ride ends, and the binding fails
+      // any test that leaves a timer pending. runAsync: stopRecording awaits
+      // real stream teardown, which never completes on the fake clock.
+      await tester.runAsync(() => provider.stopRecording());
     });
   });
 }

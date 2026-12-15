@@ -20,30 +20,6 @@ public class UsersController : ControllerBase
         _mediator = mediator;
     }
 
-    [HttpGet("me")]
-    public async Task<ActionResult<UserProfileDto>> GetMyProfile()
-    {
-        var userId = User.GetUserId();
-        var result = await _mediator.Send(new GetMyProfileQuery(userId));
-        return Ok(result);
-    }
-
-    [HttpPut("me")]
-    public async Task<ActionResult<UserProfileDto>> UpdateMyProfile([FromBody] UpdateProfileRequest request)
-    {
-        var userId = User.GetUserId();
-        var result = await _mediator.Send(new UpdateProfileCommand(request, userId));
-        return Ok(result);
-    }
-
-    [HttpPost("me/profile-picture")]
-    public async Task<ActionResult<UserProfileDto>> UploadProfilePicture([FromBody] UploadProfilePictureRequest request)
-    {
-        var userId = User.GetUserId();
-        var result = await _mediator.Send(new UploadProfilePictureCommand(request.Base64Image, userId));
-        return Ok(result);
-    }
-
     [HttpGet("search")]
     public async Task<ActionResult<List<UserSearchResultDto>>> SearchUsers([FromQuery] string q, [FromQuery] int skip = 0, [FromQuery] int limit = 20)
     {

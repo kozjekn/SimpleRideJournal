@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:ride_journal/data/datasources/remote/user_remote_data_source.dart';
 import 'package:ride_journal/domain/entities/user_profile.dart';
+import 'package:ride_journal/domain/entities/user_summary.dart';
 
 class UserProfileProvider extends ChangeNotifier {
   final UserRemoteDataSource _userRemoteDataSource;
@@ -10,14 +11,14 @@ class UserProfileProvider extends ChangeNotifier {
   UserProfile? _profile;
   bool _isLoading = false;
   String? _error;
-  List<UserProfile> _followers = [];
-  List<UserProfile> _following = [];
+  List<UserSummary> _followers = [];
+  List<UserSummary> _following = [];
 
   UserProfile? get profile => _profile;
   bool get isLoading => _isLoading;
   String? get error => _error;
-  List<UserProfile> get followers => _followers;
-  List<UserProfile> get following => _following;
+  List<UserSummary> get followers => _followers;
+  List<UserSummary> get following => _following;
 
   Future<void> loadProfile(String userId) async {
     _isLoading = true;

@@ -2,6 +2,7 @@ using AutoMapper;
 using RideJournal.Application.DTOs.Rides;
 using RideJournal.Application.Exceptions;
 using RideJournal.Application.Features.Rides.Commands;
+using RideJournal.Application.Interfaces;
 using RideJournal.Domain.Entities;
 using RideJournal.Domain.Interfaces;
 using MediatR;
@@ -12,11 +13,16 @@ public class CreateRideCommandHandler : IRequestHandler<CreateRideCommand, Creat
 {
     private readonly IRideRepository _rideRepository;
     private readonly IMapper _mapper;
+    private readonly IRideEvaluationQueue _evaluationQueue;
 
-    public CreateRideCommandHandler(IRideRepository rideRepository, IMapper mapper)
+    public CreateRideCommandHandler(
+        IRideRepository rideRepository,
+        IMapper mapper,
+        IRideEvaluationQueue evaluationQueue)
     {
         _rideRepository = rideRepository;
         _mapper = mapper;
+        _evaluationQueue = evaluationQueue;
     }
 
     /// <remarks>
@@ -44,6 +50,8 @@ public class CreateRideCommandHandler : IRequestHandler<CreateRideCommand, Creat
         ride.UserId = command.UserId;
         ride.CreatedAt = DateTime.UtcNow;
         ride.UpdatedAt = DateTime.UtcNow;
+        // Cached so the list projection can report it without reading the track.
+        ride.PointCount = ride.RoutePoints.Count;
 
         if (string.IsNullOrEmpty(ride.Id))
             ride.Id = Guid.NewGuid().ToString();
@@ -60,6 +68,14 @@ public class CreateRideCommandHandler : IRequestHandler<CreateRideCommand, Creat
             if (raced == null || raced.UserId != command.UserId) throw;
             return new CreateRideResult(_mapper.Map<RideDto>(raced), Created: false);
         }
+
+        // Wake the evaluation worker rather than waiting out its poll interval, so
+        // a rider who opens the ride they just finished sees real numbers almost
+        // immediately. A hint, not a handoff: the worker's claim query is still
+        // what finds the work, so losing this changes latency and nothing else —
+        // which is why it is not Task.Run, whose failure would be invisible and
+        // whose work would be lost on shutdown.
+        _evaluationQueue.Hint(ride.Id);
 
         return new CreateRideResult(_mapper.Map<RideDto>(ride), Created: true);
     }

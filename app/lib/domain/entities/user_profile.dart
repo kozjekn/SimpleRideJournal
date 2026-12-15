@@ -2,7 +2,9 @@ import 'package:equatable/equatable.dart';
 
 class UserProfile extends Equatable {
   final String id;
-  final String email;
+
+  /// Null on anyone else's profile: the server only sends an address to its owner.
+  final String? email;
   final String displayName;
   final String? profilePictureBase64;
   final int followerCount;
@@ -12,7 +14,7 @@ class UserProfile extends Equatable {
 
   const UserProfile({
     required this.id,
-    required this.email,
+    this.email,
     required this.displayName,
     this.profilePictureBase64,
     required this.followerCount,

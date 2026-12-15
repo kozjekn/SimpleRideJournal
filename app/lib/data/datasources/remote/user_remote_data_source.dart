@@ -1,7 +1,9 @@
 import 'package:dio/dio.dart';
 import 'package:ride_journal/core/network/api_client.dart';
 import 'package:ride_journal/core/network/api_exceptions.dart';
+import 'package:ride_journal/data/models/user_summary_model.dart';
 import 'package:ride_journal/domain/entities/user_profile.dart';
+import 'package:ride_journal/domain/entities/user_summary.dart';
 
 class UserRemoteDataSource {
   final ApiClient _apiClient;
@@ -17,21 +19,7 @@ class UserRemoteDataSource {
     }
   }
 
-  Future<void> updateProfile({
-    String? displayName,
-    String? profilePictureBase64,
-  }) async {
-    try {
-      await _apiClient.dio.put('/api/users/profile', data: {
-        'displayName': ?displayName,
-        'profilePictureBase64': ?profilePictureBase64,
-      });
-    } on DioException catch (e) {
-      throw ApiException.fromDioError(e);
-    }
-  }
-
-  Future<List<UserProfile>> searchUsers(String query) async {
+  Future<List<UserSummary>> searchUsers(String query) async {
     try {
       final response = await _apiClient.dio.get(
         '/api/users/search',
@@ -39,7 +27,7 @@ class UserRemoteDataSource {
       );
       final list = response.data as List<dynamic>;
       return list
-          .map((e) => _parseProfile(e as Map<String, dynamic>))
+          .map((e) => _parseSummary(e as Map<String, dynamic>))
           .toList();
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
@@ -62,36 +50,42 @@ class UserRemoteDataSource {
     }
   }
 
-  Future<List<UserProfile>> getFollowers(String userId) async {
+  Future<List<UserSummary>> getFollowers(String userId) async {
     try {
       final response =
           await _apiClient.dio.get('/api/users/$userId/followers');
       final list = response.data as List<dynamic>;
       return list
-          .map((e) => _parseProfile(e as Map<String, dynamic>))
+          .map((e) => _parseSummary(e as Map<String, dynamic>))
           .toList();
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
     }
   }
 
-  Future<List<UserProfile>> getFollowing(String userId) async {
+  Future<List<UserSummary>> getFollowing(String userId) async {
     try {
       final response =
           await _apiClient.dio.get('/api/users/$userId/following');
       final list = response.data as List<dynamic>;
       return list
-          .map((e) => _parseProfile(e as Map<String, dynamic>))
+          .map((e) => _parseSummary(e as Map<String, dynamic>))
           .toList();
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
     }
   }
 
+  /// Parses the slim payload the list endpoints send. Only `/api/users/{id}`
+  /// returns a full profile — see [_parseProfile].
+  UserSummary _parseSummary(Map<String, dynamic> data) =>
+      UserSummaryModel.fromJson(data);
+
   UserProfile _parseProfile(Map<String, dynamic> data) {
     return UserProfile(
       id: data['id'] as String,
-      email: data['email'] as String,
+      // Absent on anyone else's profile, so a hard cast would throw there.
+      email: data['email'] as String?,
       displayName: data['displayName'] as String,
       profilePictureBase64: data['profilePictureBase64'] as String?,
       followerCount: (data['followerCount'] as num?)?.toInt() ?? 0,

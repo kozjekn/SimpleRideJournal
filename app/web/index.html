@@ -19,6 +19,20 @@
     <meta charset="UTF-8" />
     <meta content="IE=Edge" http-equiv="X-UA-Compatible" />
     <meta name="description" content="Record, review, and share your motorcycle rides." />
+
+    <!--
+      Link previews for shared rides. These are static: the app routes on the URL
+      fragment, which is never sent to the server, so nothing can unfurl a
+      specific ride. A branded card is the honest best available — per-ride
+      previews need path-based routing and server-injected tags.
+    -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Ride Journal" />
+    <meta property="og:description" content="Record, review, and share your motorcycle rides." />
+    <meta property="og:image" content="icons/Icon-512.png" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Ride Journal" />
+    <meta name="twitter:description" content="Record, review, and share your motorcycle rides." />
     <meta name="theme-color" content="#121212" />
 
     <!-- iOS meta tags & icons -->

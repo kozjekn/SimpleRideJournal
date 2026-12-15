@@ -30,7 +30,10 @@ public class GetUserProfileQueryHandler : IRequestHandler<GetUserProfileQuery, U
         return new UserProfileDto
         {
             Id = user.Id,
-            Email = user.Email,
+            // Own profile only. This endpoint serves both, and returning the address
+            // for anyone searchable would hand out every rider's email — the same
+            // reason it was taken off the search and follower rows.
+            Email = query.TargetUserId == query.CurrentUserId ? user.Email : null,
             DisplayName = user.DisplayName,
             ProfilePictureBase64 = user.ProfilePictureBase64,
             FollowerCount = followerCount,

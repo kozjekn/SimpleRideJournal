@@ -8,6 +8,7 @@ class RoutePointModel extends RoutePoint {
     required super.altitude,
     required super.speed,
     required super.timestamp,
+    super.cumulativeDistanceMeters,
   });
 
   factory RoutePointModel.fromEntity(RoutePoint point) {
@@ -17,6 +18,7 @@ class RoutePointModel extends RoutePoint {
       altitude: point.altitude,
       speed: point.speed,
       timestamp: point.timestamp,
+      cumulativeDistanceMeters: point.cumulativeDistanceMeters,
     );
   }
 
@@ -27,6 +29,10 @@ class RoutePointModel extends RoutePoint {
       altitude: (map['altitude'] as num).toDouble(),
       speed: (map['speed'] as num).toDouble(),
       timestamp: DateTime.fromMillisecondsSinceEpoch(map['timestamp'] as int),
+      // `as num?` with no default, not a hard cast: a record written by an older
+      // build has no such key, and a hard cast would throw on read.
+      cumulativeDistanceMeters:
+          (map['cumulativeDistanceMeters'] as num?)?.toDouble(),
     );
   }
 
@@ -37,6 +43,8 @@ class RoutePointModel extends RoutePoint {
       altitude: (json['altitude'] as num).toDouble(),
       speed: (json['speed'] as num).toDouble(),
       timestamp: DateTime.parse(json['timestamp'] as String).toLocal(),
+      cumulativeDistanceMeters:
+          (json['cumulativeDistanceMeters'] as num?)?.toDouble(),
     );
   }
 
@@ -47,9 +55,12 @@ class RoutePointModel extends RoutePoint {
       'altitude': altitude,
       'speed': speed,
       'timestamp': timestamp.millisecondsSinceEpoch,
+      'cumulativeDistanceMeters': cumulativeDistanceMeters,
     };
   }
 
+  /// Upload format. `cumulativeDistanceMeters` is deliberately omitted: the
+  /// server derives it, so accepting it back would let a device invent it.
   Map<String, dynamic> toJson() {
     return {
       'latitude': latitude,
@@ -68,6 +79,7 @@ class RoutePointModel extends RoutePoint {
       altitude: altitude,
       speed: speed,
       timestamp: timestamp,
+      cumulativeDistanceMeters: cumulativeDistanceMeters,
     );
   }
 }

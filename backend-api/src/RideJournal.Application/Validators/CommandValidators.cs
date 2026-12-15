@@ -1,10 +1,8 @@
 using FluentValidation;
 using RideJournal.Application.Features.Auth.Commands;
 using RideJournal.Application.Features.Rides.Commands;
-using RideJournal.Application.Features.Users.Commands;
 using RideJournal.Application.Validators.Auth;
 using RideJournal.Application.Validators.Rides;
-using RideJournal.Application.Validators.Users;
 
 namespace RideJournal.Application.Validators;
 
@@ -34,29 +32,6 @@ public class UpdateRideCommandValidator : AbstractValidator<UpdateRideCommand>
     }
 }
 
-public class SyncRidesCommandValidator : AbstractValidator<SyncRidesCommand>
-{
-    /// <summary>Matches the client's push chunk cap; keeps one body bounded.</summary>
-    public const int MaxRidesPerSync = 50;
-
-    public SyncRidesCommandValidator()
-    {
-        RuleFor(x => x.Request).NotNull();
-
-        RuleFor(x => x.Request.Rides)
-            .Must(rides => rides == null || rides.Count <= MaxRidesPerSync)
-            .WithMessage($"A sync request may contain at most {MaxRidesPerSync} rides.");
-
-        RuleForEach(x => x.Request.Rides).ChildRules(ride =>
-        {
-            ride.RuleFor(r => r.RoutePoints)
-                .Must(points => points == null || points.Count <= CreateRideRequestValidator.MaxRoutePoints)
-                .WithMessage(
-                    $"A ride may contain at most {CreateRideRequestValidator.MaxRoutePoints} route points.");
-        });
-    }
-}
-
 public class LoginCommandValidator : AbstractValidator<LoginCommand>
 {
     public LoginCommandValidator()
@@ -70,13 +45,5 @@ public class RegisterCommandValidator : AbstractValidator<RegisterCommand>
     public RegisterCommandValidator()
     {
         RuleFor(x => x.Request).NotNull().SetValidator(new RegisterRequestValidator());
-    }
-}
-
-public class UpdateProfileCommandValidator : AbstractValidator<UpdateProfileCommand>
-{
-    public UpdateProfileCommandValidator()
-    {
-        RuleFor(x => x.Request).NotNull().SetValidator(new UpdateProfileRequestValidator());
     }
 }

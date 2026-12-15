@@ -2,92 +2,189 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:ride_journal/core/error/exceptions.dart';
 import 'package:ride_journal/core/services/location_capabilities.dart';
 import 'package:ride_journal/core/services/location_service.dart';
 import 'package:ride_journal/core/services/screen_wake_service.dart';
 import 'package:ride_journal/data/datasources/local/active_ride_local_data_source.dart';
+import 'package:ride_journal/domain/entities/paged_result.dart';
 import 'package:ride_journal/domain/entities/ride.dart';
+import 'package:ride_journal/domain/entities/ride_read_result.dart';
+import 'package:ride_journal/domain/entities/ride_summary.dart';
 import 'package:ride_journal/domain/entities/route_point.dart';
 import 'package:ride_journal/domain/entities/sync_outcome.dart';
 import 'package:ride_journal/domain/repositories/ride_repository.dart';
 import 'package:ride_journal/presentation/providers/ride_list_provider.dart';
 
+/// In-memory stand-in with the two stores the real repository has: an outbox of
+/// rides the server has not accepted, and a server side it pages over.
 class MockRideRepository implements RideRepository {
-  final List<Ride> _rides = [];
+  final List<Ride> _outbox = [];
+  final List<Ride> _server = [];
 
-  /// What [syncRides] returns; set it to a failure to exercise error paths.
+  /// What [pushOutbox] returns; set it to a failure to exercise error paths.
   SyncOutcome nextSyncOutcome = const SyncOutcome();
-  int syncCallCount = 0;
+  int pushCallCount = 0;
   String? boundUserId;
-  bool clearedLocalData = false;
+  bool clearedAll = false;
+  bool clearedCaches = false;
+
+  /// Makes every read behave as if the network were down.
+  bool offline = false;
 
   @override
-  Future<List<Ride>> getAllRides() async => List.from(_rides);
-
-  @override
-  Future<Ride?> getRideById(String id) async {
-    try {
-      return _rides.firstWhere((r) => r.id == id);
-    } catch (_) {
-      return null;
+  Future<RidePageResult> getRidePage({
+    required int skip,
+    required int limit,
+    bool rebuildCache = false,
+  }) async {
+    if (offline) {
+      return const RidePageResult(
+        page: PagedResult.empty(),
+        source: RideSource.cache,
+        error: 'No internet connection',
+      );
     }
+
+    final sorted = [..._server]
+      ..sort((a, b) => b.startTime.compareTo(a.startTime));
+    final slice = sorted.skip(skip).take(limit).toList();
+
+    return RidePageResult(
+      page: PagedResult(
+        items: slice.map(RideSummary.fromRide).toList(),
+        hasMore: skip + slice.length < sorted.length,
+      ),
+      source: RideSource.server,
+    );
+  }
+
+  @override
+  Future<List<RideSummary>> getOutboxRides() async => _outbox
+      .map((r) => RideSummary.fromRide(r, isPendingUpload: true))
+      .toList();
+
+  @override
+  Future<RideDetailResult> getRideDetail(String id) async {
+    final pending = _outbox.where((r) => r.id == id).firstOrNull;
+    if (pending != null) {
+      return RideDetailResult(ride: pending, source: RideSource.outbox);
+    }
+    final stored = _server.where((r) => r.id == id).firstOrNull;
+    return RideDetailResult(
+      ride: stored,
+      source: RideSource.server,
+      error: stored == null ? 'Ride not found' : null,
+    );
   }
 
   @override
   Future<void> saveRide(Ride ride) async {
-    _rides.removeWhere((r) => r.id == ride.id);
-    _rides.add(ride);
+    _outbox.removeWhere((r) => r.id == ride.id);
+    _outbox.add(ride);
+  }
+
+  @override
+  Future<void> updateRideMeta(
+    String id, {
+    String? name,
+    RideVisibility? visibility,
+  }) async {
+    for (final list in [_outbox, _server]) {
+      final index = list.indexWhere((r) => r.id == id);
+      if (index < 0) continue;
+      list[index] = list[index].copyWith(name: name, visibility: visibility);
+    }
   }
 
   @override
   Future<void> deleteRide(String id) async {
-    _rides.removeWhere((r) => r.id == id);
+    _outbox.removeWhere((r) => r.id == id);
+    _server.removeWhere((r) => r.id == id);
   }
 
   @override
-  Future<SyncOutcome> syncRides() async {
-    syncCallCount++;
+  Future<void> retryRejected(String id) async {}
+
+  @override
+  Future<SyncOutcome> pushOutbox() async {
+    pushCallCount++;
+    if (nextSyncOutcome.succeeded) {
+      _server.addAll(_outbox);
+      _outbox.clear();
+    }
     return nextSyncOutcome;
   }
 
   @override
-  Future<int> pendingRideCount() async =>
-      _rides.where((r) => r.isPendingSync).length;
+  Future<int> pendingRideCount() async => _outbox.length;
 
   @override
   Future<SyncStatus> syncStatus() async => SyncStatus(
-        pendingRideIds:
-            _rides.where((r) => r.isPendingSync).map((r) => r.id).toList(),
-        tombstoneIds: const [],
-        lastSyncAt: null,
+        outboxRideIds: _outbox.map((r) => r.id).toList(),
         ridesOwnerUserId: boundUserId,
       );
 
   @override
   Future<void> bindToUser(String userId) async {
-    if (boundUserId != userId) _rides.clear();
+    if (boundUserId != userId) {
+      _outbox.clear();
+      _server.clear();
+    }
     boundUserId = userId;
   }
 
   @override
-  Future<void> clearLocalData() async {
-    _rides.clear();
-    clearedLocalData = true;
+  Future<void> clearCaches() async {
+    _server.clear();
+    clearedCaches = true;
   }
 
-  void addRide(Ride ride) => _rides.add(ride);
-  void clear() => _rides.clear();
+  @override
+  Future<void> clearAll() async {
+    _outbox.clear();
+    _server.clear();
+    clearedAll = true;
+  }
+
+  @override
+  Future<String> createShareLink(String rideId) async =>
+      'https://rides.example/ride/token-$rideId';
+
+  @override
+  Future<void> revokeShareLink(String rideId) async {}
+
+  /// Returned by [getSharedRide]; null stands in for a revoked or unknown link.
+  Ride? sharedRide;
+
+  @override
+  Future<Ride?> getSharedRide(String token) async => sharedRide;
+
+  /// Queues a ride as not-yet-uploaded.
+  void addPendingRide(Ride ride) => _outbox.add(ride);
+
+  /// Places a ride on the server side, as if it had already uploaded.
+  void addServerRide(Ride ride) => _server.add(ride);
+
+  void clear() {
+    _outbox.clear();
+    _server.clear();
+  }
 }
 
-class MockRideListProvider extends ChangeNotifier implements RideListProvider {
-  List<Ride> _rides = [];
+class MockRideListProvider extends ChangeNotifier
+    implements RideListProvider {
+  List<RideSummary> _rides = [];
   bool _isLoading = false;
   bool _isRefreshing = false;
+  final bool _isLoadingMore = false;
+  bool _isStale = false;
+  bool _hasMore = false;
   String? _error;
   String? _syncError;
 
   @override
-  List<Ride> get rides => _rides;
+  List<RideSummary> get rides => _rides;
 
   @override
   bool get isLoading => _isLoading;
@@ -96,21 +193,44 @@ class MockRideListProvider extends ChangeNotifier implements RideListProvider {
   bool get isRefreshing => _isRefreshing;
 
   @override
+  bool get isLoadingMore => _isLoadingMore;
+
+  @override
+  bool get isStale => _isStale;
+
+  @override
+  bool get hasMore => _hasMore;
+
+  @override
   String? get error => _error;
 
   @override
   String? get syncError => _syncError;
 
   @override
-  int get pendingCount => _rides.where((r) => r.isPendingSync).length;
+  int get pendingCount =>
+      _rides.where((r) => r.isPendingUpload && r.uploadError == null).length;
 
-  void setRides(List<Ride> rides) {
+  @override
+  int get rejectedCount => _rides.where((r) => r.uploadError != null).length;
+
+  void setRides(List<RideSummary> rides) {
     _rides = rides;
     notifyListeners();
   }
 
   void setLoading(bool loading) {
     _isLoading = loading;
+    notifyListeners();
+  }
+
+  void setStale(bool stale) {
+    _isStale = stale;
+    notifyListeners();
+  }
+
+  void setHasMore(bool hasMore) {
+    _hasMore = hasMore;
     notifyListeners();
   }
 
@@ -124,21 +244,56 @@ class MockRideListProvider extends ChangeNotifier implements RideListProvider {
     notifyListeners();
   }
 
-  /// How many times the page asked for a fresh read of local storage.
+  /// How many times the page asked for a full load.
   int loadCallCount = 0;
 
-  /// Handed over by the next [loadRides]. Stands in for rides a sync has just
-  /// written into Hive behind the page's back.
-  List<Ride>? stagedLocalRides;
+  /// How many times it asked for the next page.
+  int loadMoreCallCount = 0;
+
+  /// How many times an upload prompted a first-page merge.
+  int uploadsCompletedCallCount = 0;
+
+  /// Handed over by the next [load]. Stands in for rides the server returns.
+  List<RideSummary>? stagedRides;
 
   @override
-  Future<void> loadRides() async {
+  Future<void> load() async {
     loadCallCount++;
-    final staged = stagedLocalRides;
+    final staged = stagedRides;
     if (staged != null) {
       _rides = staged;
-      stagedLocalRides = null;
+      stagedRides = null;
+      // The staged list is the whole answer, exactly as the real provider sets
+      // hasMore from the server's response. Leaving it armed after reset() would
+      // keep the trailing page spinner on screen — and an indeterminate spinner
+      // never settles, so every pumpAndSettle in the suite would time out.
+      _hasMore = false;
     }
+    notifyListeners();
+  }
+
+  @override
+  Future<void> loadMore() async {
+    loadMoreCallCount++;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> onUploadsCompleted() async {
+    uploadsCompletedCallCount++;
+    final staged = stagedRides;
+    if (staged != null) {
+      _rides = staged;
+      stagedRides = null;
+    }
+    notifyListeners();
+  }
+
+  @override
+  void reset() {
+    _rides = [];
+    _hasMore = true;
+    _isStale = false;
     notifyListeners();
   }
 
@@ -181,7 +336,12 @@ class MockLocationService implements LocationService {
       StreamController<Position>.broadcast();
 
   Position? currentPosition;
+
+  /// Takes precedence over [currentPosition], so a test can hold
+  /// getCurrentPosition open and assert on what the UI shows while it waits.
+  Future<Position>? positionOverride;
   int permissionCallCount = 0;
+  final List<LocationFailure> openedSettingsFor = [];
 
   @override
   LocationCapabilities get capabilities => _capabilities;
@@ -194,10 +354,17 @@ class MockLocationService implements LocationService {
   }
 
   @override
-  Future<Position> getCurrentPosition() async {
+  Future<Position> getCurrentPosition({Duration? timeout}) async {
+    final pending = positionOverride;
+    if (pending != null) return pending;
     final position = currentPosition;
     if (position == null) throw Exception('No position configured');
     return position;
+  }
+
+  @override
+  Future<void> openSystemSettings(LocationFailure reason) async {
+    openedSettingsFor.add(reason);
   }
 
   @override

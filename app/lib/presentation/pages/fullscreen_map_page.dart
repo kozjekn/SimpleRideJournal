@@ -48,30 +48,47 @@ class FullscreenMapPage extends StatelessWidget {
             right: 0,
             child: SafeArea(
               child: Padding(
+                // 8 on every side, matching the expand button's inset in
+                // RideMapWidget, so the close button sits the same distance from
+                // the map edge as the button that opened it.
                 padding: const EdgeInsets.all(8),
                 child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (title != null)
-                      Flexible(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.surface
-                                .withValues(alpha: 0.85),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            title!,
-                            style: theme.textTheme.titleMedium,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                    const Spacer(),
+                    // One TIGHT flex child, not Flexible + Spacer.
+                    //
+                    // Those were two flex-1 children, so each was offered half
+                    // the free space. The title's Flexible is LOOSE, so it took
+                    // only what it needed and left the rest of its half
+                    // unclaimed — and the Row's default
+                    // MainAxisAlignment.start then placed that slack to the
+                    // RIGHT of the close button, pushing it inward by up to half
+                    // the screen width. That is why the button drifted further
+                    // the shorter the ride's name was, and why the detail page
+                    // (which always passes a title) reproduced it every time.
+                    Expanded(
+                      child: title == null
+                          ? const SizedBox.shrink()
+                          : Align(
+                              alignment: Alignment.centerLeft,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.surface
+                                      .withValues(alpha: 0.85),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  title!,
+                                  style: theme.textTheme.titleMedium,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                    ),
+                    const SizedBox(width: 8),
                     FloatingActionButton.small(
                       heroTag: 'close-fullscreen-map',
                       tooltip: 'Close fullscreen map',

@@ -9,18 +9,24 @@
 ---
 
 Ride Journal records GPS-tracked rides — including while the screen is off — stores
-them on the device first, syncs them to a .NET backend when a network is available,
-and shows them back with route maps, stats and a social feed of the riders you follow.
+them on the device first, uploads them to a .NET backend when a network is
+available, and shows them back with route maps, charts, server-measured stats and
+a social feed of the riders you follow.
 
 ## Features
 
 - **Record rides** with real-time GPS tracking (including background)
-- **View ride history** in a feed with distance, duration, and speed
-- **Ride details** with route on map, elevation, avg/max speed, timestamps
-- **Offline-first** — works without internet (map tiles require connectivity)
+- **View ride history** in a paginated list with a route thumbnail per ride
+- **Ride details** with route on map, speed and elevation charts, moving and
+  stopped time, elevation gain and loss
+- **Server-measured stats** — a background pass normalizes the GPS track and
+  recomputes distance, times, speeds and elevation
+- **Record offline** — a ride is kept on the device until the server accepts it,
+  and rides you have already seen stay readable with no connection
+- **Share a ride by link** — readable by anyone holding it, with no account, and
+  revocable
 - **Swipe to delete** rides from the list
 - **Authentication** — email/password registration & login, Google Sign-In
-- **Ride sync** — automatic sync with backend using updatedAt/syncedAt timestamps
 - **Social feed** — follow other riders and see their public rides
 - **User search** — find and follow riders by name or email
 - **User profiles** — view follower/following counts and toggle follow
@@ -68,5 +74,6 @@ are in [DEVELOPMENT.md](DEVELOPMENT.md).
 | ---------------------------------------------- | ------------------------------------------------------------------------ |
 | [DEVELOPMENT.md](DEVELOPMENT.md)               | Prerequisites, setup, local configuration, running, debugging, testing   |
 | [PRODUCTION.md](PRODUCTION.md)                 | Docker images, deployment, Android/iOS release builds, Google OAuth, CI  |
-| [app/README.md](app/README.md)                 | Flutter architecture, project structure, platform configuration, roadmap |
-| [backend-api/README.md](backend-api/README.md) | API architecture, the ride sync contract, database notes                 |
+| [app/README.md](app/README.md)                 | Flutter architecture, project structure, platform configuration          |
+| [backend-api/README.md](backend-api/README.md) | API architecture, upload and share contracts, ride evaluation, database   |
+| [TODO.md](TODO.md)                             | Planned features and outstanding fixes                                   |

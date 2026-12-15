@@ -21,36 +21,63 @@ class RideListPage extends StatefulWidget {
 class _RideListPageState extends State<RideListPage> {
   late final SyncProvider _sync;
   late int _seenDataVersion;
+  late int _seenAccountVersion;
+  final _scrollController = ScrollController();
 
   @override
   void initState() {
     super.initState();
 
-    // Hive is the source of truth for this list, and SyncProvider is what writes
-    // into it — on sign-in, on resume and on reconnect. Without this listener the
-    // sign-in sync landed in Hive and the list never re-read it, so a fresh login
-    // showed nothing until a pull-to-refresh.
+    // SyncProvider is what uploads — on sign-in, on resume and on reconnect —
+    // and the list has to react to both of the things it reports. Without this
+    // listener a fresh sign-in showed nothing until a pull-to-refresh.
     _sync = context.read<SyncProvider>();
     _seenDataVersion = _sync.dataVersion;
+    _seenAccountVersion = _sync.accountVersion;
     _sync.addListener(_onSyncChanged);
 
+    // Paging over the server list needs a scroll trigger, matching the feed.
+    _scrollController.addListener(_onScroll);
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      // Local read for instant first paint; sync happens via SyncProvider and
-      // pull-to-refresh.
-      context.read<RideListProvider>().loadRides();
+      context.read<RideListProvider>().load();
     });
   }
 
   void _onSyncChanged() {
-    if (!mounted || _sync.dataVersion == _seenDataVersion) return;
+    if (!mounted) return;
+
+    // An account change means everything on screen belongs to someone else, so
+    // the list starts over. An upload means only that something moved
+    // server-side, so the first page is merged and the scroll position kept.
+    if (_sync.accountVersion != _seenAccountVersion) {
+      _seenAccountVersion = _sync.accountVersion;
+      _seenDataVersion = _sync.dataVersion;
+      final provider = context.read<RideListProvider>()..reset();
+      unawaited(provider.load());
+      return;
+    }
+
+    if (_sync.dataVersion == _seenDataVersion) return;
     _seenDataVersion = _sync.dataVersion;
-    context.read<RideListProvider>().loadRides();
+    unawaited(context.read<RideListProvider>().onUploadsCompleted());
+  }
+
+  void _onScroll() {
+    if (_scrollController.position.pixels >=
+        _scrollController.position.maxScrollExtent - 200) {
+      final provider = context.read<RideListProvider>();
+      if (!provider.isLoadingMore && provider.hasMore) {
+        unawaited(provider.loadMore());
+      }
+    }
   }
 
   @override
   void dispose() {
     // SyncProvider outlives this page.
     _sync.removeListener(_onSyncChanged);
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -96,6 +123,7 @@ class _RideListPageState extends State<RideListPage> {
           return RefreshIndicator(
             onRefresh: provider.refresh,
             child: CustomScrollView(
+              controller: _scrollController,
               slivers: [
                 const SliverToBoxAdapter(child: _RecoveryBanner()),
                 SliverToBoxAdapter(child: _SyncBanner(provider: provider)),
@@ -117,6 +145,15 @@ class _RideListPageState extends State<RideListPage> {
                           onDismissed: () => _deleteRide(provider, ride.id),
                         );
                       },
+                    ),
+                  ),
+                // Only while there is another page: a permanent spinner at the
+                // end of a finished list reads as a load that never completes.
+                if (provider.hasMore && provider.rides.isNotEmpty)
+                  const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 24),
+                      child: Center(child: CircularProgressIndicator()),
                     ),
                   ),
               ],
@@ -175,12 +212,12 @@ class _RideListPageState extends State<RideListPage> {
     if (mounted) await _syncAndReload();
   }
 
-  /// Uploads whatever the record page just produced, then re-reads Hive so the
-  /// pending badges reflect the post-upload state instead of the snapshot taken
-  /// before the push landed.
+  /// Uploads whatever the record page just produced, then refreshes the list so
+  /// the pending badge reflects the post-upload state rather than the snapshot
+  /// taken before the push landed.
   Future<void> _syncAndReload() async {
     await context.read<SyncProvider>().sync(force: true);
-    if (mounted) await context.read<RideListProvider>().loadRides();
+    if (mounted) await context.read<RideListProvider>().onUploadsCompleted();
   }
 }
 
@@ -269,7 +306,7 @@ class _RecoveryBanner extends StatelessWidget {
               await context.read<SyncProvider>().sync(force: true);
             }
             if (context.mounted) {
-              await context.read<RideListProvider>().loadRides();
+              await context.read<RideListProvider>().onUploadsCompleted();
             }
           },
           onSave: () async {
@@ -277,7 +314,7 @@ class _RecoveryBanner extends StatelessWidget {
             if (!context.mounted || ride == null) return;
             await context.read<SyncProvider>().sync(force: true);
             if (context.mounted) {
-              await context.read<RideListProvider>().loadRides();
+              await context.read<RideListProvider>().onUploadsCompleted();
             }
           },
           onDiscard: () => provider.discardRecoveredRide(),
